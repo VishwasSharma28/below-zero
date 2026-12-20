@@ -50,6 +50,13 @@ def test_checkpoint(monkeypatch):
     assert client.get(url).json() == state
     assert client.post(url, json=state).status_code == 409
     assert client.post(url, json=state | {"day": 8}).status_code == 422
+    state["revision"] = 2
+    state["stock"]["kits"] = 1
+    state["defenses"] = [{"kind": "fence", "x": 32, "y": 36}]
+    assert client.post(url, json=state).status_code == 200
+    assert client.get(url).json() == state
+    state["stock"]["kits"] = -1
+    assert client.post(url, json=state).status_code == 422
 
 
 def test_fire_dialogue(monkeypatch):

@@ -116,7 +116,10 @@ export function needs(w: World, p: Person, dt: number) {
     zone = area(p);
   const inside = zone === "Outpost 07",
     byFire = dist(p, landmark("fire")) < 3;
-  const asleep = p.action === "Sleep" && !p.path.length;
+  const asleep =
+    p.action === "Sleep" &&
+    !p.path.length &&
+    (p.target === "ground" || p.visit?.phase === "inside");
   const exert = p.moving ? 1.25 : p.progress > 0 ? 1 : 0.5;
   // Broken ice is visible on the same seeded cells used by the terrain painter.
   const x = Math.round(p.x),
@@ -201,7 +204,17 @@ export function needs(w: World, p: Person, dt: number) {
     (p.morale < 10 ? 0.24 : 0);
   p.health = clamp(
     p.health +
-      dt * (harm ? -harm * mode.rate : asleep && p.warmth > 45 ? 0.24 : 0),
+      dt *
+        (harm
+          ? -harm * mode.rate
+          : asleep && p.warmth > 45
+            ? 0.24
+            : byFire &&
+                w.heat &&
+                !p.moving &&
+                ["Idle", "Warm up"].includes(p.action)
+              ? 0.14
+              : 0),
   );
   if (!p.health) {
     log(w, p.name + " has died.");

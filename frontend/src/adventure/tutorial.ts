@@ -7,7 +7,7 @@ export const lessons = [
   "Open the inventory at the top or press I. Loose items are shared immediately. Bulk loads travel to a teal checkpoint.",
   "Select 5 and use T → Light fire. Reserve wood for heating. The plus signs mark plots for bunks, fences and a workshop.",
   "Select 1 and open T to inspect crafting. Have the Hunter Gatherer Chop and Mine, then the Builder can build a Workshop for rods, armour and weapons.",
-  "Press Tab for needs and rations. Hunt for food, fetch water from the ice hole and order Sleep individually at dusk. Choose Sleep in sleeping quarters for better rest.",
+  "Press Tab for needs and rations. Forage until you have rounds or a bow and arrows to hunt, fetch water from the ice hole and order Sleep individually at dusk. Choose Sleep in sleeping quarters for better rest.",
 ];
 export function firstTime() {
   try {

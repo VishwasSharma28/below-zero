@@ -78,8 +78,7 @@ export function interact(w: World, fx: Effects, b = nearby(w)) {
     log(w, "Approach supplies, a building or a survivor to interact.");
     return;
   }
-  if (b.id === "workshop" && w.flags.workshop && w.crew[0].health)
-    return "bench";
+  if (b.id === "workshop" && w.flags.workshop) return "bench";
   if (b.kind === "npc" && near(p, b)) return b.id;
   if (b.kind === "patient") {
     assign(w, p, "Treat", b);

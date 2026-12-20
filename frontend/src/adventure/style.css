@@ -426,7 +426,7 @@ progress {
   margin-bottom: 4px;
 }
 .paused {
-  top: 30%;
+  top: 65%;
   left: 50%;
   transform: translateX(-50%);
 }

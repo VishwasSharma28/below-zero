@@ -1,3 +1,4 @@
+import { weapon } from "./wildlife";
 import { sites } from "./jobs";
 import { type World, type Point, actor, dist, type Person } from "./types";
 import { base, W, H, area, hash, index } from "./geography";
@@ -7,6 +8,7 @@ import { T, scenery, snowfield } from "./scenery";
 import {
   type Pen,
   box,
+  line,
   oval,
   ink,
   gold,
@@ -40,15 +42,17 @@ import { guests } from "./npcs";
 const npcs = ["ivan", "aya", "ren"];
 function mood(p: Person): Mood {
   if (!p.health) return "sleep";
-  if (p.action === "Sleep" && !p.path.length) return "sleep";
+  if (p.shot && p.cool > 0.35) return "idle";
+  if (p.task === "Hunt" && !p.path.length) return "idle";
+  if (p.action === "Haul" && !p.path.length) return "pick";
+  if (p.action === "Sleep" && !p.path.length && !p.visit) return "sleep";
   if (p.cargo && (p.moving || p.task === "Idle" || p.task === "Deliver"))
     return "carry";
   if (p.visit) return p.moving ? "walk" : "pick";
   if (p.moving) return "walk";
   if (p.path.length || p.rest) return "idle";
   if (["Self care", "Surgery", "Treat"].includes(p.action)) return "heal";
-  if (["Repair", "Chop", "Assist", "Fish"].includes(p.action) || p.cool > 0.42)
-    return "tool";
+  if (["Repair", "Chop", "Assist", "Fish"].includes(p.action)) return "tool";
 
   if (p.action === "Warm up") return "sit";
   if (
@@ -95,7 +99,7 @@ export class View {
       p = actor(w);
     const targetX = menu ? 32 * T - wide * 0.16 : p.x * T,
       targetY = menu ? 30.9 * T : p.y * T;
-    const smooth = menu ? 1 : 1 - Math.exp(-dt * 9);
+    const smooth = menu || !dt ? 1 : 1 - Math.exp(-dt * 9);
     this.cam.x = Math.max(
       wide / 2,
       Math.min(W * T - wide / 2, this.cam.x + (targetX - this.cam.x) * smooth),
@@ -146,7 +150,7 @@ export class View {
     ]) {
       if (
         !menu &&
-        ((b.kind === "fence" && !w.flags.gate) ||
+        ((b.kind === "fence" && base.includes(b) && !w.flags.gate) ||
           (b.kind === "lamp" && !w.flags.generator))
       )
         continue;
@@ -179,11 +183,18 @@ export class View {
             );
           }
           if (b.kind === "depot") {
-            box(c, -8, -10, 16, 11, ink);
-            box(c, -7, -9, 14, 8, "#318788");
-            box(c, -1, -8, 2, 6, ice);
-            box(c, -3, -6, 6, 2, ice);
-            box(c, -9, -12, 18, 3, ice);
+            oval(c, 0, 0, 8, 3, "#577b9477");
+            box(c, -5, -3, 10, 4, ink);
+            box(c, -4, -4, 8, 2, ice);
+            box(c, -2, -25, 3, 23, ink);
+            box(c, -1, -24, 1, 20, "#d4b37c");
+            for (let i = 0; i < 14; i++) {
+              const y = -24 + Math.round(Math.sin(i * 0.32 - t * 3));
+              const h = 11 - Math.floor(i / 2);
+              box(c, i, y, 1, h, ink);
+              box(c, i, y + 1, 1, h - 2, i < 3 ? ice : "#16adab");
+            }
+            box(c, -2, -27, 3, 3, gold);
           } else if (b.kind === "trap") {
             box(c, -9, -3, 18, 3, ink);
             for (let i = -8; i < 9; i += 4) box(c, i, -6, 2, 5, gold);
@@ -262,9 +273,13 @@ export class View {
             c.save();
             c.translate(x, y);
             oval(c, 0, 0, 13, 4, "#36597977");
-            if (b.boar) c.filter = "sepia(1)";
-            predator(c, b.bear, b.face === 1, Math.floor(t * 6));
-            c.filter = "none";
+            predator(
+              c,
+              b.bear,
+              b.face === 1,
+              b.moving ? Math.floor(t * 7) : 0,
+              b.boar,
+            );
             const full = b.bear ? 285 : b.boar ? 92 : 86;
             if (b.hp < full) {
               box(c, -11, 3, 22, 3, ink);
@@ -289,6 +304,44 @@ export class View {
       draw.push({
         y: y + 0.2,
         paint: () => {
+          if (s.health && s.visit?.phase === "inside") {
+            const room = s.visit.building;
+            const group = w.crew.filter(
+              (q) =>
+                q.health &&
+                q.visit?.phase === "inside" &&
+                q.visit.building === room,
+            );
+            if (group[0] !== s) return;
+            if (room === "bunks") {
+              label(
+                c,
+                "Zzz · " + group.length + " / " + w.crew.length,
+                x,
+                y - 54 + Math.round(Math.sin(t * 2)),
+                ice,
+              );
+            } else if (room === "clinic") {
+              const doc = group.find((q) => q.id === "Elena");
+              label(
+                c,
+                doc?.task === "Medical kit"
+                  ? "Preparing kit"
+                  : group.length === 2
+                    ? "Surgery · " +
+                      Math.ceil(doc!.duration - doc!.progress) +
+                      "s"
+                    : "Awaiting admission",
+                x,
+                y - 54,
+                ice,
+              );
+              box(c, x - 5, y - 37, 11, 3, gold);
+              box(c, x - 1, y - 41, 3, 11, gold);
+            } else
+              label(c, s.visit.fetch ? "Collecting" : s.task, x, y - 54, gold);
+            return;
+          }
           oval(c, x, y, 8, 3, "#36597966");
           if (s === p && !menu) {
             oval(c, x, y, 10, 4, "#ffd36c");
@@ -301,15 +354,11 @@ export class View {
               ? visit.elapsed / 0.45
               : visit?.phase === "exit"
                 ? 1 - visit.elapsed / 0.45
-                : visit?.phase === "inside"
-                  ? 1
-                  : 0;
+                : 0;
           if (depth > 0) {
             box(c, x - 7, y - T - 21, 15, 22, "#392c27");
             box(c, x - 6, y - T - 20, 13, 20, "#d9843b");
             box(c, x - 5, y - T - 19, 11, 19, "#ffce78");
-            if (visit?.phase === "inside")
-              label(c, visit.fetch ? "Collecting" : s.task, x, y - 40, gold);
           }
           c.globalAlpha = s.hidden ? 0.45 : Math.max(0, 1 - depth);
 
@@ -349,7 +398,11 @@ export class View {
             c.restore();
             return;
           }
-          if (visit?.phase === "return" || visit?.phase === "exit") {
+          if (
+            visit &&
+            ["workshop", "cabin"].includes(visit.building) &&
+            ["return", "exit"].includes(visit.phase)
+          ) {
             box(c, x - 6, y - 13, 13, 10, ink);
             box(
               c,
@@ -367,15 +420,65 @@ export class View {
               box(c, x - 4, y - 11, 8, 3, "#bccad5");
               box(c, x - 1, y - 10, 2, 3, gold);
             }
-            if (s.gun) {
+            const aim =
+              s.cool > 0.35 && s.shot
+                ? s.shot
+                : s.task === "Hunt" && !s.path.length && !w.hunt?.load
+                  ? w.hunt
+                  : undefined;
+            const arm = s.cool > 0.35 && s.shot ? s.shot.weapon : weapon(w, s);
+            if (aim && arm) {
+              const dx = (aim.x - s.x) * T,
+                dy = (aim.y - s.y) * T;
+              const flash = s.shot && s.cool > 0.72;
+              c.save();
+              c.translate(x, y - 11);
+              c.rotate(Math.atan2(dy, dx));
+              const len = Math.hypot(dx, dy),
+                barrel = arm === "rifle" ? 21 : 14;
+              box(c, 2, -1, 9, 4, ink);
+              box(c, 4, 0, 4, 2, "#98644a");
+              if (arm === "bow") {
+                const pull = flash ? 10 : 4;
+                for (const sign of [-1, 1]) {
+                  line(c, 10, sign * 10, 15, 0, ink, 2);
+                  line(c, 10, sign * 10, 15, 0, "#e3aa64");
+                  line(c, 10, sign * 10, pull, 0, ice);
+                }
+                const a = flash
+                  ? Math.round(((len - 14) * (0.95 - s.cool)) / 0.23) + 6
+                  : 3;
+                box(c, a, 0, 14, 1, ink);
+                box(c, a + 11, -1, 2, 3, ink);
+              } else {
+                const kick = flash ? 2 : 0;
+                box(c, 6 - kick, -3, barrel - 6, 4, ink);
+                box(c, 7 - kick, -3, barrel - 9, 1, "#92acbb");
+                box(c, 7 - kick, 0, 3, 5, ink);
+                if (arm === "rifle") box(c, 2, -2, 9, 3, "#904a32");
+                if (flash) {
+                  box(c, barrel - 2, -2, 7, 3, gold);
+                  box(c, barrel, -4, 2, 7, ice);
+                  box(
+                    c,
+                    barrel + 5,
+                    -1,
+                    Math.max(0, Math.floor(len) - barrel - 5),
+                    1,
+                    "#ffec9577",
+                  );
+                }
+              }
+              c.restore();
+            } else if (s.gun) {
               box(c, x + 3, y - 11, 13, 3, ink);
               box(c, x + 4, y - 10, 6, 2, "#b2673f");
               box(c, x + 8, y - 8, 3, 3, ink);
-            } else {
+            } else if (s.pistol) {
               box(c, x + 4, y - 9, 6, 2, ink);
               box(c, x + 4, y - 7, 2, 3, ink);
             }
-            if (s.bow) {
+            if (s.bow && !aim) {
               box(c, x - 8, y - 18, 1, 16, ice);
               for (let j = -8; j < 9; j++)
                 box(
@@ -393,10 +496,7 @@ export class View {
               box(c, x + 23, y - 28, 1, 29, ice);
             }
           }
-          if (s.cool > 0.6 && !visit) {
-            box(c, x + 11, y - 21, 7, 2, gold);
-            box(c, x + 13, y - 24, 2, 8, gold);
-          }
+
           if (s.progress && s.duration) {
             box(c, x - 10, y - 30, 21, 4, ink);
             box(
@@ -531,9 +631,15 @@ export function drawMap(c: Pen, w: World) {
     const x = b.x * 5,
       y = b.y * 5;
     if (b.kind === "depot") {
-      box(c, x - 4, y - 4, 8, 8, "#007878");
-      label(c, "+", x, y + 3);
-    } else if (b.load || b.kind === "turret" || b.kind === "trap")
+      box(c, x - 2, y - 10, 2, 12, ink);
+      for (let i = 0; i < 8; i++)
+        box(c, x + i, y - 10, 1, 8 - Math.floor(i * 0.7), "#007878");
+    } else if (
+      b.load ||
+      b.kind === "turret" ||
+      b.kind === "trap" ||
+      b.kind === "fence"
+    )
       box(c, x - 2, y - 2, 5, 5, b.load ? "#943999" : "#162d47");
     else label(c, b.kind === "goat" ? "goat" : b.id, x, y - 4, "#ffd56b");
   }

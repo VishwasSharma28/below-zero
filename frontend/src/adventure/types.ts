@@ -5,6 +5,7 @@ export type Supply =
   | "food"
   | "fuel"
   | "medicine"
+  | "kits"
   | "iron"
   | "parts"
   | "arrows"
@@ -19,6 +20,8 @@ export type Item = Point & {
   kind: string;
   load?: Load;
   gone?: boolean;
+  flight?: Point;
+  alert?: boolean;
   fellAt?: number;
   hp?: number;
 };
@@ -27,11 +30,14 @@ export type Walker = Point & { path: Point[]; face: number; moving: boolean };
 export type Person = Walker & {
   name: string;
   id: string;
+  patient?: string;
+  admitted?: string;
+  shot?: Point & { weapon: "bow" | "rifle" | "pistol" };
   wear?: number;
   spark?: number;
   site?: Point;
   visit?: {
-    building: "cabin" | "workshop";
+    building: "cabin" | "workshop" | "clinic" | "bunks";
     phase: "approach" | "enter" | "inside" | "exit" | "return";
     elapsed: number;
     destination: Point;

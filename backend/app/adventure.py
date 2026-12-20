@@ -33,6 +33,7 @@ class Stock(BaseModel):
     food: Supply
     wood: Supply
     medicine: Supply
+    kits: Supply = 0
     fuel: Supply
     iron: Supply = 0
     parts: Supply = 0

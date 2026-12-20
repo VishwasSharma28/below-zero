@@ -159,6 +159,7 @@ for (const [x, y] of [
 export const forest = base.filter(
   (b) => b.kind === "tree" || b.kind === "pine",
 );
+const trunks = new Map(forest.map((b) => [index(b), b.id]));
 export const landmark = (id: string) => base.find((b) => b.id === id)!;
 export function lookup(w: World, id: string) {
   return (
@@ -179,5 +180,6 @@ export const passable = (x: number, y: number, w?: World) =>
   x < W - 1.55 &&
   y > 0.55 &&
   y < H - 1.55 &&
-  !solid.has(index({ x, y })) &&
+  (!solid.has(index({ x, y })) ||
+    !!w?.flags["cut" + trunks.get(index({ x, y }))]) &&
   !w?.flags[conditional.get(index({ x, y })) ?? ""];

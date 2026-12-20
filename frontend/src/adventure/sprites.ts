@@ -189,6 +189,27 @@ function person(c: Pen, i: number, dir: number, m: Mood, f: number) {
     box(c, -10, -12, 4, 3, "#312838");
   }
   box(c, -5, -12, 11, 2, i === 3 ? "#e56b42" : "#f1d8a6");
+  // Knit ribbing, folded collars and individual jacket details.
+  for (let a = -4; a <= 4; a += 2) box(c, a, -23, 1, 2, "#ffffff21");
+  box(c, -4, -12, 6, 1, "#fff3cd");
+  box(c, 3, -11, 2, 3, seam);
+  if (!back) {
+    const cheek = side ? 3 : 0;
+    box(c, cheek, -16, 2, 1, "#ffd09d");
+    box(c, cheek - 3, -15, 2, 1, "#cb6c54");
+    box(c, cheek + 2, -15, 2, 1, "#cb6c54");
+    if (side) box(c, 6, -16, 2, 2, skin);
+    if (i === 1 || i === 3)
+      line(c, side ? -2 : -5, -18, side ? -3 : -5, -14, "#422f38", 2);
+    if (m === "sleep") box(c, cheek - 2, -16, 5, 1, skin);
+    else box(c, cheek - 2, -18, 2, 1, "#623e35");
+  }
+  if (!side && !back) {
+    box(c, -4, -10, 3, 2, seam);
+    box(c, -4, -10, 3, 1, "#ffffff70");
+    box(c, 2, -10, 2, 2, i === 2 ? "#cec4a3" : seam);
+  }
+  box(c, -6, -8, 2, 1, "#ceb499");
   if (m === "carry") {
     for (let j = 0; j < 3; j++) {
       frame(c, -6, -13 + j * 3, 15, 4, "#8c4a2c");
@@ -245,29 +266,60 @@ export function sprite(
     36,
   );
 }
-export function predator(c: Pen, bear: boolean, flip: boolean, f: number) {
+export function predator(
+  c: Pen,
+  bear: boolean,
+  flip: boolean,
+  f: number,
+  boar = false,
+) {
   c.save();
   if (flip) c.scale(-1, 1);
-  const hide = bear ? "#704334" : "#62768d",
-    lit = bear ? "#a16d46" : "#b7cbd4";
+  const hide = boar ? "#754736" : bear ? "#704334" : "#62768d",
+    lit = boar ? "#cd9875" : bear ? "#a16d46" : "#b7cbd4";
   const h = bear ? 10 : 6;
   for (let i = 0; i < 4; i++) {
     const x = i * 6 - 11 + (f % 2 ? (i % 2 ? 2 : -2) : 0);
     frame(c, x, -9, bear ? 6 : 4, 9, hide);
     box(c, x, -2, bear ? 6 : 4, 2, ink);
   }
-  if (!bear) {
+  if (!bear && !boar) {
     line(c, -10, -10, -20, -6, ink, 4);
     line(c, -10, -10, -19, -6, hide, 3);
   }
   oval(c, -2, -6 - h, bear ? 16 : 12, h, ink);
   oval(c, -2, -6 - h, bear ? 15 : 11, h - 1, hide);
+  for (let x = -10; x <= 6; x += 3)
+    line(c, x, -6 - 2 * h + 2, x + 3, -6 - 2 * h + 3 + (x % 2), lit);
+  if (boar) {
+    for (let i = -6; i <= 8; i += 2) line(c, i, -17, i - 2, -21, ink, 2);
+    oval(c, 9, -12, 8, 7, ink);
+    oval(c, 9, -12, 7, 6, hide);
+    box(c, 11, -14, 2, 2, gold);
+    frame(c, 14, -11, 7, 6, "#c77f68");
+    line(c, 13, -7, 17, -12, ice, 2);
+    c.restore();
+    return;
+  }
   oval(c, 6, -8 - h, 6, h - 1, lit);
   frame(c, 5, -9 - h * 2, 13, h + 7, hide);
   for (const x of [5, 13]) {
     frame(c, x, -12 - h * 2, 5, bear ? 5 : 7, hide);
     if (!bear) box(c, x + 1, -14 - h * 2, 2, 3, ink);
   }
+  if (bear) {
+    oval(c, 1, -22, 8, 7, hide);
+    oval(c, 6, -30, 3, 3, ink);
+    oval(c, 6, -30, 2, 2, "#a46646");
+  } else {
+    line(c, 6, -22, 6, -27, ink, 2);
+    line(c, 6, -27, 10, -21, ink);
+    line(c, 6, -24, 8, -21, "#d6ac94");
+    for (let j = 0; j < 3; j++)
+      line(c, 9, -14 + j * 2, 4 - j, -12 + j * 2, ice);
+    box(c, -19, -6, 4, 2, ice);
+  }
+  line(c, 10, -7 - h * 2, 14, -6 - h * 2, ink);
   box(c, 12, -5 - h * 2, 3, 2, "#ffbd55");
   frame(c, 12, -5 - h, 10, 5, lit);
   box(c, 19, -5 - h, 3, 3, ink);

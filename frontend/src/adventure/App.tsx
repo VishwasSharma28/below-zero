@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Compass,
   Cross,
+  BriefcaseMedical,
   Flame,
   Heart,
   House,
@@ -60,7 +61,15 @@ import { area, landmark, H, W } from "./geography";
 import { time, phase } from "./clock";
 import { temperature, weather } from "./weather";
 import { help, people, trade, trades } from "./npcs";
-import { jobs, blocked, costText, allowed, timer, seconds } from "./jobs";
+import {
+  jobs,
+  blocked,
+  costText,
+  allowed,
+  timer,
+  duration,
+  recipientIndex,
+} from "./jobs";
 import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/600.css";
@@ -265,7 +274,7 @@ function MiniMap() {
 }
 function equipment(p: Person) {
   return [
-    p.gun ? "Rifle" : "Pistol",
+    p.gun ? "Rifle" : p.pistol ? "Pistol" : "",
     p.bow ? "Bow" : "",
     p.armour ? "Armour" : "",
     p.wear ? "Wear " + p.wear + "%" : "",
@@ -366,6 +375,7 @@ function HUD() {
               ["iron", Pickaxe],
               ["parts", Cog],
               ["medicine", Cross],
+              ["kits", BriefcaseMedical],
               ["water", Droplets],
               ["arrows", ArrowUpRight],
               ["diamonds", Diamond],
@@ -581,7 +591,7 @@ function Chart() {
         }}
       />
       <p>
-        Gold marks {actor(w).name}. Teal crosses mark checkpoints, purple dots
+        Gold marks {actor(w).name}. Teal flags mark checkpoints, purple dots
         show supplies and red dots show predators. Click explored terrain to set
         a destination. Cross the pass north, then turn east for Northhaven.
       </p>
@@ -597,7 +607,9 @@ function Panel() {
       <Modal title="Community inventory">
         <p>
           All agents share these stores. Loose pickups transfer directly. Bulk
-          harvests transfer at the nearest teal checkpoint.
+          harvests transfer at the nearest teal flag. The Doctor can prepare a
+          medical kit at the Clinic. One kit replaces medicine for a treatment
+          or surgery.
         </p>
         <div className="tasks">
           {Object.entries({ ...w.stock, rounds: w.ammo }).map(([key, n]) => (
@@ -618,13 +630,13 @@ function Panel() {
         ))}
         <button
           className="primary"
-          disabled={!w.crew[0].health}
+
           onClick={() => {
             switchTo(0);
             open("orders");
           }}
         >
-          Engineer workbench
+          {w.crew[0].health ? "Engineer workbench" : "Survivor workbench"}
         </button>
       </Modal>
     );
@@ -699,21 +711,48 @@ function Panel() {
             </select>
           </label>
         )}
+        {p.id === "Elena" && (
+          <label>
+            Surgery patient{" "}
+            <select
+              aria-label="Surgery patient"
+              value={p.patient ?? ""}
+              disabled={p.task === "Surgery"}
+              onChange={(e) => {
+                p.patient = e.target.value;
+                redraw();
+              }}
+            >
+              <option value="">Most injured</option>
+              {w.crew
+                .filter((c) => c !== p)
+                .map((c) => (
+                  <option
+                    key={c.id}
+                    value={c.id}
+                    disabled={!c.health || c.health >= 100}
+                  >
+                    {c.name} · {Math.ceil(c.health)} HP
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         <NameField key={p.id} p={p} />
         <Stats p={p} />
         <p>
-          {p.trait} {p.role.toLowerCase()} · {timer(p)} · Pistol{" "}
-          {p.gun ? " · Rifle" : ""}
+          {p.trait} {p.role.toLowerCase()} · {timer(p)} ·{" "}
+          {p.pistol ? "Pistol" : ""} {p.gun ? " · Rifle" : ""}
           {p.bow ? " · Bow" : ""}
           {p.armour ? " · Armour" : ""} · {w.ammo} rounds · {w.stock.arrows}{" "}
           arrows
         </p>
-        {p.id === "Marcus" && (
+        {allowed(p, "Bow", w) && (
           <label>
             Craft gear for{" "}
             <select
               style={{ background: "#142438" }}
-              value={p.recipient ?? 0}
+              value={recipientIndex(w, p)}
               disabled={["Rifle", "Armour", "Bow", "Service"].includes(p.task)}
               onChange={(e) => {
                 p.recipient = Number(e.target.value);
@@ -736,7 +775,7 @@ function Panel() {
         </small>
         <div className="tasks">
           {Object.keys(jobs)
-            .filter((n) => allowed(p, n))
+            .filter((n) => allowed(p, n, w))
             .map((n) => {
               const j = jobs[n],
                 reason = blocked(w, p, n);
@@ -748,22 +787,21 @@ function Panel() {
                   onClick={() => command(p, n)}
                 >
                   <strong>
-                    {n}{" "}
-                    {j.minutes
-                      ? (n === "Hunt" && w.hunt?.load ? 1.5 : seconds(n)) + "s"
-                      : ""}
+                    {n} {j.minutes ? duration(w, p, n) + "s" : ""}
                   </strong>
                   <small>
                     {n === "Hunt" && w.hunt?.load && !w.hunt.gone
                       ? "Recover " + w.hunt.load.qty + " food"
                       : j.effect}{" "}
-                    {costText(n)} {reason && " · " + reason}
+                    {costText(n, w)} {reason && " · " + reason}
                   </small>
                 </button>
               );
             })}
         </div>
         <p>
+          {w.crew.some((c) => !c.health && c.id !== "Elena") &&
+            "Covering a lost specialist takes 50% longer. "}
           One order at a time. Materials are consumed on completion. Walking
           interrupts work but keeps cargo. Assign sleep at dusk.
         </p>

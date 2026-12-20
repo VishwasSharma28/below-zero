@@ -16,11 +16,15 @@ Start an expedition in an empty slot. The interactive tutorial follows actual mo
 
 Each order finishes once. Switching characters preserves jobs. Manual walking interrupts work. Orders check costs again before spending materials on completion. Leave wood for the fire. Workers who need supplies visit the cabin for wood or the Workshop for parts and carry them back before construction begins.
 
+If a specialist dies, other survivors can cover their jobs at 1.5 times the usual work duration. Only the Doctor can perform medical procedures. Rest at a lit fire or sleep while warm to recover health.
+
+At the Clinic the Doctor can prepare a Medical kit from two water and one food. A kit replaces one medicine for Treat or Self care, or two for Surgery. Select a patient in the Doctor’s orders. Both walk inside before surgery begins. Reassigning either survivor interrupts the procedure. Supplies are charged on completion.
+
 ## Inventory and checkpoints
 
 Click an object or use **E** nearby. Anyone can gather fallen logs and loose items. Loose pickups take 1.5 seconds at normal speed and go straight into community inventory. **I** opens the inventory, including gear, ammunition and carried loads. Mining, chopping, fishing and hunting produce bulk loads. The worker automatically heads for the nearest reachable checkpoint by walking distance. Movement interrupts delivery without dropping cargo. **E** or the Deliver order resumes delivery. Walking close to a checkpoint also transfers the load. The Hunter Gatherer can recover cargo from a lost survivor.
 
-Use **M** or click the small map. The teal crosses are transfer points. Each campaign has a base checkpoint and randomized field checkpoints. Purple marks show loose supplies. Watch for named spawn areas, red predators and the numbered crew. Walking reveals terrain. **J** opens the field journal.
+Use **M** or click the small map. The teal flags are transfer points. Each campaign has a base checkpoint and randomized field checkpoints. Purple marks show loose supplies. Watch for named spawn areas, red predators and the numbered crew. Walking reveals terrain. **J** opens the field journal.
 
 ## Shelter, food and water
 
@@ -32,9 +36,9 @@ Assign **Sleep** to rest in place or **Sleep in sleeping quarters** to walk to t
 
 ## Equipment, defences and trade
 
-Build the Workshop using eight wood and three iron. Use the Engineer’s workbench to make parts, rounds, arrows and the shared rod. Select the recipient before crafting armour, a bow or a rifle, or servicing their worn firearm. Pistols start empty. Everyone in range fights. The Hunter Gatherer does the most damage. Firearms use shared rounds, bows use arrows and unarmed agents defend at close range.
+Build the Workshop using eight wood and three iron. Use the Engineer’s workbench to make parts, rounds, arrows and the shared rod. Select the recipient before crafting armour, a bow or a rifle, or servicing their worn firearm. Pistols start empty. Hunt live goats with a loaded firearm or a bow and arrows. A shot consumes one round or arrow. Salvaged meat needs no ammunition. Everyone in range fights. The Hunter Gatherer does the most damage. Firearms use shared rounds, bows use arrows and unarmed agents defend at close range.
 
-Draw attackers away with movement. **F** attacks in range and **H** hides near shelter. The Palisade adds fencing and reduces damage. The Hunter Gatherer can use the Watchtower. Build a Generator and Palisade before ordering a turret. Choose Turret or Trap, then click an empty explored tile. **Esc** cancels placement. Turrets need power, fuel and ammunition. Traps trigger once. The Engineer repairs generator failures. Ranger caches sometimes grant extra parts and three hours of double damage.
+Draw attackers away with movement. **F** attacks in range and **H** hides near shelter. The Palisade adds fencing and reduces damage. The Hunter Gatherer can use the Watchtower. Build a Generator and Palisade before ordering a turret. Each Fence costs three wood and slows predators crossing its tile. Choose Fence, Turret or Trap, then click an empty explored tile. **Esc** cancels placement. Turrets need power, fuel and ammunition. Traps trigger once. The Engineer repairs generator failures. Ranger caches sometimes grant extra parts and three hours of double damage.
 
 Look for Mira on the way to the cabin on day one and during later visits. Approach and press **E**. She offers an emerald for four iron and a diamond for two parts, limited to one of each per visit. Redeem stones with her or other survivors for medicine, food, fuel or parts.
 
@@ -58,10 +62,11 @@ From the repository root on Windows, with the stack running for browser tests, u
 .\.venv\Scripts\python.exe -m pytest backend/tests -q
 cd frontend
 npm.cmd run build
-node adventure-test.mjs --balance
+node adventure-test.mjs --balance --snapshots
 npx.cmd playwright install chromium
 node adventure-smoke.mjs
 node adventure-smoke.mjs --fallback
+node adventure-play.mjs
 ```
 
-The simulation suite plays an unattended camp and two managed routes on every difficulty. The balance flag runs six seeds each. The browser tests exercise real orders, construction in progress, refresh and isolated local slots against FastAPI and Floci. The fallback test disables WebGL.
+The simulation suite plays an unattended camp and two managed routes on every difficulty. The balance flag runs six seeds each. The browser tests exercise real orders, construction in progress, refresh and isolated local slots against FastAPI and Floci. The fallback test disables WebGL. The play test uses real UI controls and advances the simulation clock between orders. It also loads the eight late campaign saves generated by the snapshots option from the system temporary directory to check each ending screen.

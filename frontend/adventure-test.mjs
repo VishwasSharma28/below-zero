@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { build } from "vite";
 import assert from "node:assert/strict";
 // Bundle the simulation in memory. No HTTP server, browser or credentials needed.
@@ -68,6 +71,7 @@ const {
   trade,
   dist,
   quiet,
+  worker,
 } = await import(
   "data:text/javascript;base64," +
     Buffer.from(output.output[0].code).toString("base64")
@@ -285,6 +289,7 @@ for (let i = 0; i < 30; i++) {
 }
 assert(skies.size >= 2 && positions.size > 15 && encounters.size === 2);
 track.crew[3].health = 0;
+track.ammo = 2;
 finish(track, track.crew[2], "Hunt");
 assert(track.stock.food >= 16 && track.hunt.gone);
 const visit = create("Normal", 10);
@@ -304,7 +309,7 @@ for (const [c, job, place] of [
       phases.add(c.visit.phase);
       if (c.visit.phase === "inside") {
         assert.equal(c.x, landmark(place).x);
-        assert.equal(c.y, landmark(place).y + 1);
+        assert.equal(c.y, landmark(place).y);
       }
     }
     assert.notEqual(c.action, "Repair");
@@ -376,20 +381,231 @@ assert.equal(clock.day, 2);
 console.log(
   "Passed equipment, turret, trap, joint combat and ten-minute phases",
 );
+// All pines, including perimeter and edge cells, with every conditional obstacle active.
+const woodland = create("Normal", 16);
+Object.assign(woodland.flags, { gate: true, generator: true });
+const lumberjack = woodland.crew[2];
+const trees = base.filter((b) => ["tree", "pine"].includes(b.kind));
+for (const tree of trees) {
+  Object.assign(lumberjack, { x: 29, y: 33 });
+  assert(assign(woodland, lumberjack, "Chop", tree), tree.id);
+  for (let step = 0; step < 600 && lumberjack.task === "Chop"; step++)
+    worker(woodland, lumberjack, 0.2, quiet);
+  const pile = woodland.items.at(-1);
+  assert.equal(pile.id, "logs-" + tree.id);
+  assert(dist(lumberjack, tree) <= 1.43);
+  assert(passable(tree.x, tree.y, woodland));
+  assert(assign(woodland, lumberjack, "Idle"));
+  const porter = woodland.crew[4];
+  assert(assign(woodland, porter, "Pick up", pile));
+  woodland.stock.wood = 0;
+  for (let step = 0; step < 600 && porter.task !== "Idle"; step++)
+    worker(woodland, porter, 0.2, quiet);
+  assert.equal(woodland.stock.wood, 18);
+  assert(!assign(woodland, lumberjack, "Chop", tree));
+  delete woodland.flags["cut" + tree.id];
+}
+console.log(
+  "Verified all",
+  trees.length,
+  "pine nodes and loose log collection",
+);
+const field = create("Normal", 8);
+const [, doc, hunter, , carpenter] = field.crew;
+assert(!assign(field, doc, "Surgery"));
+field.flags.clinic = true;
+assert(!assign(field, doc, "Surgery"));
+assert(!assign(field, doc, "Medical kit"));
+field.stock.water = 2;
+field.stock.food = 1;
+finish(field, doc, "Medical kit");
+assert.equal(field.stock.kits, 1);
+assert.equal(field.stock.water, 0);
+assert.equal(field.stock.food, 0);
+hunter.health = 20;
+carpenter.health = 10;
+doc.patient = hunter.id;
+assert(assign(field, doc, "Surgery"));
+for (let i = 0; i < 600 && !doc.progress; i++) tick(field, 1 / 30, idle);
+assert(doc.progress);
+for (const c of [doc, hunter]) {
+  assert.equal(c.visit?.phase, "inside");
+  assert.equal(dist(c, landmark("clinic")), 0);
+}
+assert.equal(field.stock.kits, 1);
+const resumed = hydrate(JSON.parse(JSON.stringify(field)));
+run(resumed, 55);
+assert.equal(resumed.crew[2].task, "Idle");
+assert.equal(resumed.crew[1].task, "Idle");
+assert.equal(resumed.crew[1].y, 30);
+assert.equal(resumed.stock.kits, 0);
+assert(resumed.crew[2].health > 75 && resumed.crew[4].health < 15);
+assign(field, hunter, "Idle");
+run(field, 2);
+assert.equal(doc.task, "Idle");
+assert.equal(field.stock.kits, 1);
+finish(field, doc, "Treat");
+assert.equal(field.stock.kits, 0);
+assert(carpenter.health > 40);
+field.stock.medicine = 2;
+finish(field, doc, "Surgery");
+assert.equal(field.stock.medicine, 0);
+assert(hunter.health > 75);
+const interrupted = create("Easy", 23);
+interrupted.flags.clinic = true;
+interrupted.stock.medicine = 2;
+const surgeon = interrupted.crew[1];
+assert(assign(interrupted, surgeon, "Surgery"));
+run(interrupted, 10);
+interrupted.stock.medicine = 0;
+run(interrupted, 55);
+assert(interrupted.crew.every((c) => c.task === "Idle" && !c.visit));
+assert(interrupted.log.some((l) => l.includes("Need 2 medicine")));
+const orphan = create("Normal", 15);
+const [backup, medic] = orphan.crew;
+for (const member of orphan.crew.slice(2)) {
+  member.health = 0.001;
+  member.hunger = 99;
+}
+run(orphan, 1);
+assert(orphan.crew.slice(2).every((p) => !p.health));
+finish(orphan, backup, "Chop");
+finish(orphan, backup, "Mine");
+finish(orphan, backup, "Light fire");
+finish(orphan, backup, "Bunks");
+finish(orphan, backup, "Explore");
+assert(orphan.flags.camp && orphan.flags.bunks);
+orphan.ammo = 3;
+finish(orphan, backup, "Hunt");
+assert(orphan.stock.food >= 16);
+medic.health = 0;
+for (const n of ["Surgery", "Self care", "Treat"])
+  assert(!assign(orphan, backup, n));
+backup.health = 60;
+finish(orphan, backup, "Warm up");
+assert(backup.health > 60);
+const barrier = create("Easy", 9);
+barrier.stock.wood = 3;
+finish(barrier, barrier.crew[4], "Fence", { x: 30, y: 33, id: "site" });
+assert.equal(barrier.stock.wood, 0);
+assert.equal(
+  hydrate(JSON.parse(JSON.stringify(barrier))).defenses[0].kind,
+  "fence",
+);
+for (const arm of ["pistol", "bow", "rifle"]) {
+  const hunt = create("Normal", 4);
+  while (hunt.hunt.load) rollHunt(hunt);
+  const shooter = hunt.crew[2];
+  assert(!assign(hunt, shooter, "Hunt"));
+  hunt.ammo = 1;
+  shooter.pistol = false;
+  assert(!assign(hunt, shooter, "Hunt"));
+  shooter.pistol = true;
+  if (arm === "rifle") shooter.gun = true;
+  if (arm === "bow") {
+    shooter.bow = true;
+    shooter.wear = 100;
+    hunt.stock.arrows = 1;
+  }
+  assert(assign(hunt, shooter, "Hunt"));
+  for (let i = 0; i < 2400 && !shooter.shot; i++) tick(hunt, 1 / 30, idle);
+  assert.equal(shooter.shot?.weapon, arm);
+  assert.equal(hunt.ammo, arm === "bow" ? 1 : 0);
+  assert.equal(hunt.stock.arrows, 0);
+  run(hunt, 60);
+  assert.equal(hunt.stock.food, 22);
+}
+const room = create("Normal", 1);
+room.flags.bunks = true;
+for (const c of room.crew) assert(assign(room, c, quarters));
+run(room, 20);
+assert(
+  room.crew.every(
+    (c) => c.visit?.phase === "inside" && !dist(c, landmark("bunks")),
+  ),
+);
+run(room, 510);
+assert(room.crew.every((c) => c.task === "Idle" && passable(c.x, c.y, room)));
+console.log(
+  "Passed clinic admissions, kits, surgery, interruptions, reassignment, fences, ranged hunts and bunks",
+);
+
 function campaign(mode, seed, plan) {
   const g = create(mode, seed),
     [m, e, v, s, n] = g.crew;
+  let snapshot;
+  const crossing = ["north", "missing"].includes(plan);
   let slept = 0,
     sent = false;
   const order = (p, j) => {
-    if (p.health && p.task === "Idle") assign(g, p, j);
+    if (p.health && p.action === "Idle") assign(g, p, j);
   };
   // Play at 10 simulation steps per second for week-long sweeps.
   for (let i = 0; i < 85000 && !g.ending; i++) {
-    if (g.day === 7) g.decision = plan === "north" ? "North" : "Stay";
+    if (
+      plan === "keeper" &&
+      process.argv.includes("--snapshots") &&
+      g.day === 6 &&
+      g.minute === 0
+    )
+      writeFileSync(join(tmpdir(), "bz-reassign.json"), JSON.stringify(g));
+    if (g.day === 7)
+      g.decision = crossing || plan === "lost" ? "North" : "Stay";
+    if (
+      process.argv.includes("--snapshots") &&
+      mode === "Normal" &&
+      seed === 1 &&
+      (plan === "idle"
+        ? i % 100 === 0
+        : g.day === 7 && g.minute > 1436 && !snapshot)
+    )
+      snapshot = JSON.stringify(g);
     if (plan !== "idle" && i % 30 === 0) {
       const f = g.flags,
         r = g.stock;
+      if (plan === "keeper" && g.day >= 4) {
+        for (const c of [s, e, m, n])
+          if (c.health && c.y > 14 && !c.path.length) {
+            select(g, g.crew.indexOf(c));
+            moveTo(g, landmark("relay"));
+          }
+        if (slept !== g.day && g.minute >= 790) {
+          assign(g, v, quarters);
+          slept = g.day;
+        }
+        if (slept !== g.day) {
+          if (r.wood < 19) order(v, "Chop");
+          else if (r.food < 10) order(v, "Hunt");
+          else if (r.water < 8) order(v, "Water");
+          else if (v.warmth < 65) order(v, "Warm up");
+        }
+        tick(g, 0.1, idle);
+        continue;
+      }
+      if (
+        (plan === "missing" || plan === "light") &&
+        g.day >= 2 &&
+        g.minute < 600
+      ) {
+        let target = !f.ivan
+          ? "ivan"
+          : plan === "light"
+            ? ""
+            : !f.aya
+              ? "aya"
+              : !f.ren
+                ? "ren"
+                : "";
+        if (target) {
+          const b = guests(g).find((c) => c.id === target);
+          if (target === "ren" && r.fuel < 3) order(s, "Supplies");
+          else if (dist(s, b) <= 1.55) help(g, target);
+          else if (!s.path.length && s.task === "Idle") {
+            select(g, 3);
+            moveTo(g, b);
+          }
+        }
+      }
       if (g.minute >= 790 && slept !== g.day) {
         for (const p of g.crew)
           if (p.health) assign(g, p, f.bunks ? quarters : "Sleep");
@@ -403,10 +619,24 @@ function campaign(mode, seed, plan) {
           order(n, "Workshop");
         else if (!f.gate && r.wood >= 13) order(n, "Palisade");
         else if (!f.clinic && r.wood >= 11 && r.iron >= 2) order(n, "Clinic");
-        if (r.wood < 17) order(v, "Chop");
-        else if (!f["hunt" + g.day]) order(v, "Hunt");
+        if (r.wood < 17 && !(plan === "cold" && g.day >= 4)) order(v, "Chop");
+        else if (!f["hunt" + g.day] && (g.ammo || g.hunt.load))
+          order(v, "Hunt");
+        else if (!r.food && !g.ammo && r.iron >= 3) order(v, "Forage");
         else if (r.iron < 8) order(v, "Mine");
         if (r.water < 15) order(e, "Water");
+        else if (
+          plan === "missing" &&
+          !f.aya &&
+          r.medicine < 2 &&
+          e.action === "Idle"
+        )
+          assign(
+            g,
+            e,
+            "Pick up",
+            g.items.find((b) => b.id === "aid" && !b.gone),
+          );
         else if (!r.medicine) order(e, "Supplies");
         else if (dist(e, landmark("fire")) > 3 && f.fire) order(e, "Warm up");
         if (s.warmth < 55 || (f.north && dist(s, landmark("fire")) > 3))
@@ -416,9 +646,15 @@ function campaign(mode, seed, plan) {
           if (f.fire && person.warmth < 60) order(person, "Warm up");
         if (f.workshop && g.ammo < 24) order(m, "Rounds");
         else if (f.workshop && !f.heater) order(m, "Heater");
+        else if (plan === "light" && f.workshop) {
+          if (f.broken) order(m, "Repair");
+          else if (!r.parts) order(m, "Parts");
+          else if (!f.generator) order(m, "Generator");
+          else if (!f.tower) order(m, "Radio");
+        }
         if (g.crew.some((p) => p.health && p.health < 64)) order(e, "Treat");
       }
-      if (plan === "north" && g.day === 7 && g.minute > 1330 && !sent) {
+      if (crossing && g.day === 7 && g.minute > 1330 && !sent) {
         sent = true;
         select(g, s.health ? 3 : g.crew.findIndex((p) => p.health));
         moveTo(g, landmark("north"));
@@ -436,8 +672,18 @@ function campaign(mode, seed, plan) {
     g.stock.food,
     g.stock.wood,
   );
+  if (snapshot) writeFileSync(join(tmpdir(), "bz-" + plan + ".json"), snapshot);
   return g;
 }
+const paths = {
+  lost: "Lost in the crossing",
+  cold: "The cold took Outpost 07",
+  keeper: "Last keeper",
+  light: "A light in the storm",
+  missing: "The missing eight",
+};
+for (const [plan, title] of Object.entries(paths))
+  assert.equal(campaign("Normal", 1, plan).ending, title);
 for (const mode of ["Easy", "Normal", "Extreme"])
   for (
     let seed = 1;

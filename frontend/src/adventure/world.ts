@@ -83,6 +83,7 @@ export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
       food: 0,
       fuel: 0,
       medicine: 0,
+      kits: 0,
       iron: 0,
       parts: 0,
       arrows: 0,
@@ -164,6 +165,7 @@ export function tick(
     if (!p.health) continue;
     p.spark = Math.max(0, (p.spark ?? 0) - dt);
     p.cool = Math.max(0, p.cool - dt);
+    if (!p.cool) p.shot = undefined;
     if (p !== actor(w) || !direct(w, keys, dt)) worker(w, p, dt, fx);
     if (p.cargo && p.task !== "Deliver") unload(w, p, fx);
     needs(w, p, (dt * minutesPerSecond) / 8);

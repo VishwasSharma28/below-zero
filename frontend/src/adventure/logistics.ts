@@ -9,7 +9,7 @@ import {
   log,
   rng,
 } from "./types";
-import { base, passable, near } from "./geography";
+import { base, passable, near, landmark } from "./geography";
 import { route } from "./navigation";
 import { add } from "./resources";
 import { allowed, seconds, quarters } from "./jobs";
@@ -143,6 +143,29 @@ export function hydrate(w: World) {
     }
     if (!w.hunt) rollHunt(w);
     updateWeather(w);
+  }
+  w.stock.kits ??= 0;
+  for (const p of w.crew) {
+    if (p.visit?.phase === "inside") p.y = landmark(p.visit.building).y;
+    if (p.task === quarters && !p.visit && p.health) {
+      const room = landmark("bunks");
+      const door = { x: room.x, y: room.y + 1 };
+      p.path = route(p, door, 0, w);
+      p.visit = {
+        building: "bunks",
+        phase: "approach",
+        elapsed: 0,
+        destination: door,
+        fetch: false,
+      };
+    }
+    if (p.task === "Surgery" && !p.visit) {
+      p.action = p.task = "Idle";
+      p.path = [];
+      p.target = "";
+      p.duration = p.progress = 0;
+      log(w, "Select a patient to resume surgery.");
+    }
   }
   return w;
 }

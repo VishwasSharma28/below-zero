@@ -2,7 +2,7 @@ import { rollHunt } from "./wildlife";
 import { updateWeather } from "./weather";
 import { type World, log, rng } from "./types";
 export const dispatch = [
-  "Press T to assign work. Have the Builder light the fire. Send the Hunter Gatherer to chop and hunt. Build bunks before night.",
+  "Press T to assign work. Have the Builder light the fire. Gather food, chop pine and mine iron. Craft ammunition before hunting. Build bunks before night.",
   "Build a workshop. Mine iron to make parts and ammunition.",
   "The Scout spotted boot prints under the pass. Follow the survey trail.",
   "A pack is closing in. Build the palisade and post a watch.",

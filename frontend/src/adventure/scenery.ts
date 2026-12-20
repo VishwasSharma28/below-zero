@@ -40,6 +40,11 @@ export function snowfield() {
         line(c, x + 1, y + 16, x + 13, y + 13, "#c6f8ff74");
       } else if (trail || hash(i, j) > 0.7) {
         oval(c, x + 8, y + 10, 10, 4, "#b5d3ec55");
+        if (!trail && hash(i, j) > 0.85) {
+          line(c, x + 1, y + 10, x + 9, y + 7, "#f8fdff", 2);
+          line(c, x + 10, y + 8, x + 16, y + 8, ice);
+          line(c, x + 2, y + 13, x + 11, y + 11, "#91bbd970");
+        }
       }
     }
   for (let y = 0; y < H * T; y += 3)
@@ -89,7 +94,7 @@ export function snowfield() {
   return c.canvas;
 }
 export function pine(c: Pen, n: number) {
-  const height = 38 + Math.round(n * 16);
+  const height = 37 + Math.round(hash(n * 1000, 5) * 19);
   oval(c, -7, -1, 16, 5, shadow);
   frame(c, -3, -14, 7, 15, "#84533e");
   box(c, -1, -9, 2, 8, "#b8784c");
@@ -99,7 +104,7 @@ export function pine(c: Pen, n: number) {
       h = 16 - k;
     for (let a = -w; a <= w; a++) {
       const j = Math.floor((Math.abs(a) * h) / w),
-        fluff = Math.floor(hash(a, k + 5) * 3);
+        fluff = Math.floor(hash(a, k + 5 + Math.floor(n * 500)) * 3);
       const bottom = y - Math.round(((w - Math.abs(a)) % 6) / 2) + fluff;
       const top = y - h + j;
       box(c, a, top, 1, Math.max(2, bottom - top + 1), "#193a49");
@@ -111,6 +116,9 @@ export function pine(c: Pen, n: number) {
         Math.max(3, bottom - top - 1),
         a > 3 ? "#245560" : "#30706e",
       );
+      if ((a + k) % 4 === 0)
+        line(c, a, bottom - 2, a + Math.sign(a), bottom + 1, "#194958");
+      if ((a + k) % 6 === 0) box(c, a, bottom - 3, 2, 1, "#53938c");
       const s = 3 + Math.round((Math.sin(a * 1.12 + k) + 1) * 1.25);
       box(c, a, top - 3, 1, s, a > 0 ? "#85b5cc" : "#b0d3e4");
       box(c, a, top - 4, 1, Math.max(2, s - 2), a > 5 ? "#bfdbea" : ice);
@@ -209,7 +217,14 @@ function logs(c: Pen) {
     const x = -9 + (i % 2) * 8;
     frame(c, x, -5 - i * 4, 15, 6, timber);
     box(c, x + 1, -4 - i * 4, 12, 2, plank);
-    box(c, x + 10, -4 - i * 4, 4, 4, "#ebb86b");
+    box(c, x + 3, -2 - i * 4, 5, 1, "#66352a");
+    oval(c, x + 12, -3 - i * 4, 3, 3, ink);
+    oval(c, x + 12, -3 - i * 4, 2, 2, "#f2bd78");
+    box(c, x + 12, -3 - i * 4, 1, 1, timber);
+    if (i === 2) {
+      box(c, x, -6 - i * 4, 11, 2, ice);
+      box(c, x + 2, -4 - i * 4, 3, 1, shade);
+    }
   }
 }
 export function scenery(c: Pen, w: World, b: Item, t: number) {
@@ -236,12 +251,27 @@ export function scenery(c: Pen, w: World, b: Item, t: number) {
     return;
   }
   if (k === "goat") {
-    for (const x of [-8, -4, 4, 8]) frame(c, x, -9, 3, 9, "#735544");
+    c.save();
+    if (b.flight && b.flight.x < b.x) c.scale(-1, 1);
+    for (const x of [-8, -4, 4, 8])
+      line(c, x, -9, x + (b.flight ? Math.sin(t * 15 + x) * 3 : 0), -2, ink, 3);
+    line(c, -9, -13, -13, -17, ice, 3);
     oval(c, 0, -11, 11, 6, ink);
     oval(c, 0, -12, 10, 5, ice);
+    oval(c, 0, -10, 9, 3, "#b4aba0");
+    line(c, -7, -14, 4, -15, "#e3d8c6", 2);
+    c.translate(0, b.alert ? -2 : Math.round(2 * Math.sin(t * 1.8)));
     frame(c, 6, -20, 9, 10, "#e2c8ac");
+    box(c, 12, -14, 5, 3, "#57463e");
+    line(c, 10, -11, 11, -7, ice, 2);
+    line(c, 7, -17, 3, -19, "#775543", 2);
     box(c, 12, -17, 2, 2, ink);
-    for (const x of [6, 10]) line(c, x, -20, x - 4, -26, ink, 2);
+    for (const x of [6, 10]) {
+      line(c, x, -20, x - 2, -26, ink, 2);
+      line(c, x - 2, -26, x - 5, -27, ink);
+      line(c, x, -21, x - 2, -25, "#b89778");
+    }
+    c.restore();
     return;
   }
   if (k === "apple") {

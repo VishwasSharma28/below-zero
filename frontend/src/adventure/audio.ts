@@ -198,6 +198,7 @@ export class Soundscape {
   last = new Map<string, number>();
   listener: Point = { x: 32, y: 32 };
   next = 0;
+  ember = 0;
   beat = 0;
   voices = 0;
   constructor() {
@@ -238,20 +239,14 @@ export class Soundscape {
       return b;
     };
     this.buses = { music: bus(), ambient: bus(), effects: bus() };
-    for (const hz of [280, 5400, 8200]) {
+    for (const hz of [280, 5400]) {
       const b = a.createBuffer(1, 24000 * 9, 24000),
         data = b.getChannelData(0);
-      let v = 0,
-        burst = 0;
+      let v = 0;
       for (let i = 0; i < data.length; i++) {
-        if (Math.random() < 0.0004) burst = 0.95;
-        burst *= 0.994;
         v += ((Math.random() * 2 - 1 - v) * hz) / 10000;
         data[i] =
-          v *
-          (hz === 8200
-            ? 0.016 + burst
-            : 0.67 + 0.26 * Math.sin((i * 2 * Math.PI * 3) / data.length));
+          v * (0.67 + 0.26 * Math.sin((i * 2 * Math.PI * 3) / data.length));
       }
       const s = a.createBufferSource(),
         g = a.createGain();
@@ -275,9 +270,29 @@ export class Soundscape {
     const levels = [
       (storm ? 0.97 : 0.42) + 0.08 * Math.sin(t * 0.9),
       storm ? 0.14 : weather === "Snowfall" ? 0.056 : 0.006,
-      fire * 0.88,
     ];
     this.layers.forEach((g, i) => g.gain.setTargetAtTime(levels[i], t, 0.25));
+    if (fire > 0 && !this.muted && this.levels.ambient && t > this.ember) {
+      const pop = Math.random() < 0.22;
+      this.voice(
+        pop ? "emberPop" : "emberTick",
+        pop
+          ? [
+              [0, 0.038, 2900, 500, 0.42, "air"],
+              [0.008, 0.065, 510, 190, 0.16, "wood"],
+              [0.072, 0.018, 2200, 850, 0.18, "air"],
+            ]
+          : [
+              [0, 0.016, 3200, 600, 0.24, "air"],
+              [0.006, 0.045, 720, 230, 0.11, "wood"],
+            ],
+        this.buses.ambient,
+        fire * (0.13 + 0.18 * Math.random()),
+        Math.max(-0.7, Math.min(0.7, (32 - listener.x) / 9)),
+        0.72 + 0.55 * Math.random(),
+      );
+      this.ember = t + 0.08 + Math.random() ** 2 * 0.82;
+    }
     if (!this.muted && t > this.next && this.levels.music) {
       const notes = night
         ? [147, 220, 262, 330, 196, 247, 220, 165]

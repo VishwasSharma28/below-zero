@@ -2,6 +2,7 @@ import {
   type World,
   type Effects,
   type Person,
+  type Point,
   dist,
   log,
   rng,
@@ -75,16 +76,67 @@ function hit(
       ". Gather the meat.",
   );
 }
+export function weapon(w: World, p: Person) {
+  if (w.ammo && (p.wear ?? 0) < 100 && (p.pistol || p.gun))
+    return p.gun ? "rifle" : "pistol";
+  if (p.bow && w.stock.arrows) return "bow";
+}
+// The first position along a reachable approach with a clear firing lane.
+export function firingLane(w: World, p: Point, target: Point) {
+  const d = dist(p, target);
+  if (d > 4.8) return false;
+  for (let i = 0.45; i < d - 0.45; i += 0.25) {
+    if (
+      !passable(
+        p.x + ((target.x - p.x) * i) / d,
+        p.y + ((target.y - p.y) * i) / d,
+        w,
+      )
+    )
+      return false;
+  }
+  return true;
+}
+export function fireWeapon(
+  w: World,
+  p: Person,
+  target: { x: number; y: number },
+  fx: Effects,
+) {
+  const arm = weapon(w, p);
+  if (!arm) return;
+  p.shot = { weapon: arm, x: target.x, y: target.y };
+  p.face = target.x < p.x ? 1 : 2;
+  if (arm === "bow") {
+    w.stock.arrows--;
+    fx.sound("arrow", target);
+  } else {
+    w.ammo--;
+    p.wear = Math.min(100, (p.wear ?? 0) + 4);
+    if (p.wear === 100)
+      log(w, p.name + " needs weapon service at the workshop.");
+  }
+  fx.sound(arm, p);
+  p.cool = 0.95;
+}
 export function strike(w: World, p: Person, fx: Effects) {
-  if (!p.health || p.hidden || p.cool > 0) return false;
-  const gun = p.pistol && w.ammo > 0 && (p.wear ?? 0) < 100,
-    bow = p.bow && w.stock.arrows > 0;
+  if (
+    !p.health ||
+    p.hidden ||
+    p.cool > 0 ||
+    (p.visit && ["inside", "enter", "exit"].includes(p.visit.phase))
+  )
+    return false;
+  const arm = weapon(w, p),
+    gun = arm === "rifle" || arm === "pistol",
+    bow = arm === "bow";
   const range = gun ? (p.gun ? 8 : 5) : bow ? 6 : 1.95;
   const b = w.beasts
     .filter((b) => b.hp > 0 && dist(b, p) <= range)
     .sort((a, b) => dist(a, p) - dist(b, p))[0];
   if (!b) return false;
   if (p.action === "Sleep" && !p.path.length) {
+    p.visit = undefined;
     p.action = p.task = "Idle";
     p.target = "";
     p.progress = p.duration = 0;
@@ -97,17 +149,8 @@ export function strike(w: World, p: Person, fx: Effects) {
     >
   )[p.id];
   const damage = gun ? (p.gun ? 70 : 36) : bow ? 30 : 13;
-  if (gun) {
-    w.ammo--;
-    p.wear = Math.min(100, (p.wear ?? 0) + 4);
-    fx.sound(p.gun ? "rifle" : "pistol", p);
-    if (p.wear === 100)
-      log(w, p.name + " needs weapon service at the workshop.");
-  } else if (bow) {
-    w.stock.arrows--;
-    fx.sound("bow", p);
-    fx.sound("arrow", b);
-  }
+  if (arm) fireWeapon(w, p, b, fx);
+  else p.shot = undefined;
   p.cool = 0.95;
   p.fatigue = clamp(p.fatigue + 2);
   hit(
@@ -120,6 +163,36 @@ export function strike(w: World, p: Person, fx: Effects) {
   return true;
 }
 export function wildlife(w: World, dt: number, fx: Effects) {
+  const goat = w.hunt;
+  if (goat && !goat.gone && !goat.load) {
+    const hunter = w.crew.find(
+      (c) => c.health && c.task === "Hunt" && c.progress > 0,
+    );
+    const danger =
+      hunter ?? w.crew.find((c) => c.health && dist(c, goat) < 2.4);
+    if (danger && !goat.flight && !goat.alert) {
+      const options = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]
+        .map(([dx, dy]) => ({ x: goat.x + dx, y: goat.y + dy }))
+        .filter((q) => passable(q.x, q.y, w))
+        .sort((a, b) => dist(danger, b) - dist(danger, a));
+      goat.flight = options[0];
+      goat.alert = true;
+    }
+    if (goat.flight) {
+      const d = dist(goat, goat.flight);
+      const k = Math.min(1, (dt * 2.4) / (d || 1));
+      goat.x += (goat.flight.x - goat.x) * k;
+      goat.y += (goat.flight.y - goat.y) * k;
+      if (k === 1) goat.flight = undefined;
+    }
+    if (!danger && !w.crew.some((c) => c.task === "Hunt" && c.health))
+      goat.alert = false;
+  }
   const level = difficulty[w.difficulty].aggression;
   const wave = w.day >= 6 ? 3 : w.day >= 4 ? 2 : w.day >= 2 ? 1 : 0;
   if (wave > w.wave && w.minute > 600) {
@@ -128,7 +201,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       w,
       [
         "",
-        "Boar tracks west of camp.",
+        "Boar tracks near camp.",
         "Wolves at the treeline. Post a watch!",
         "A bear is moving in from the pass!",
       ][wave],
@@ -143,7 +216,11 @@ export function wildlife(w: World, dt: number, fx: Effects) {
               ? 11 + Math.floor(rng(w) * 8)
               : 46 + Math.floor(rng(w) * 9),
           y = Math.round(19 + 22 * rng(w));
-        if (passable(x, y) && !w.crew.some((p) => dist(p, { x, y }) < 9)) {
+        if (
+          passable(x, y, w) &&
+          !w.beasts.some((b) => dist(b, { x, y }) < 2) &&
+          !w.crew.some((p) => dist(p, { x, y }) < 9)
+        ) {
           w.beasts.push({
             x,
             y,
@@ -199,7 +276,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
     b.timer -= dt;
     b.cool -= dt;
     const close = w.crew
-      .filter((c) => c.health && !c.hidden)
+      .filter((c) => c.health && !c.hidden && c.visit?.phase !== "inside")
       .sort((a, c) => dist(a, b) - dist(c, b))[0];
     if (
       watched &&
@@ -233,7 +310,10 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       b,
       dt *
         (b.state === "hunt" ? 2.35 : b.state === "retreat" ? 2.9 : 1.1) *
-        (b.bear ? 0.88 : 1),
+        (b.bear ? 0.88 : 1) *
+        (w.defenses.some((d) => d.kind === "fence" && dist(d, b) < 1.1)
+          ? 0.22
+          : 1),
       w,
     );
     if (close && b.state === "hunt" && dist(b, close) < 1.45 && b.cool <= 0) {
@@ -254,6 +334,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
           "!",
       );
       if (close.action === "Sleep") {
+        close.visit = undefined;
         close.action = close.task = "Idle";
         close.target = "";
         close.progress = close.duration = 0;

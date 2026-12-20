@@ -1,5 +1,7 @@
 import type { Person, World, Stock } from "./types";
 import { landmark } from "./geography";
+import { weapon } from "./wildlife";
+import { clues } from "./story";
 type Job = {
   who: string;
   site: string;
@@ -135,7 +137,7 @@ job(
   "Elena",
   "clinic",
   150,
-  "Heal nearby crew +60",
+  "Admit selected patient +60",
   { medicine: 2 },
   ["clinic"],
 );
@@ -162,7 +164,7 @@ job(
   "Elena",
   "clinic",
   24,
-  "Prepare 3 medicine",
+  "Prepare 1 kit · replaces medicine",
   { water: 2, food: 1 },
   ["clinic"],
 );
@@ -193,27 +195,46 @@ job("Coordinate", "Victor", "cabin", 12, "Faster work for four hours", {
 job("Trap", "Noah", "", 18, "Place a single-use snare", { wood: 2, iron: 1 }, [
   "fire",
 ]);
+job(
+  "Fence",
+  "Noah",
+  "",
+  36,
+  "Place a timber barrier · slows predators",
+  { wood: 3 },
+  [],
+  true,
+);
+export const placements = ["Fence", "Turret", "Trap"];
 export const sites = new Set(
   Object.values(jobs)
-    .filter((j) => (j.build && j.site !== "turret") || j.site === "fire")
+    .filter(
+      (j) => (j.build && j.site && j.site !== "turret") || j.site === "fire",
+    )
     .map((j) => j.site),
 );
-export function allowed(p: Person, name: string) {
+
+export function allowed(p: Person, name: string, w?: World) {
   const j = jobs[name];
   return (
     !!j &&
     (!j.who ||
       p.id === j.who ||
+      (w &&
+        j.who !== "Elena" &&
+        !w.crew.some((c) => c.id === j.who && c.health)) ||
       (p.id === "Noah" && ["Parts", "Bow", "Arrows", "Rod"].includes(name)))
   );
 }
 export function blocked(w: World, p: Person, name: string) {
   const j = jobs[name];
-  if (!allowed(p, name))
+  if (!allowed(p, name, w))
     return (
       "Requires " + (w.crew.find((c) => c.id === j?.who)?.role ?? "specialist")
     );
   if (!p.health) return "Lost";
+  if (name === "Treat" && !w.crew.some((c) => c.health && c.health < 100))
+    return "No injuries";
   if (name === "Warm up" && !w.heat) return "Fire out";
   if (name === "Light fire" && w.heat) return "Already lit";
   if (name === "Rod" && w.flags.rod) return "Crafted";
@@ -226,32 +247,69 @@ export function blocked(w: World, p: Person, name: string) {
   if (name === "Deliver" && !p.cargo) return "No cargo";
   if (name === "Self care" && p.health >= 100) return "Healthy";
   if (name === "Coordinate" && w.coordinated) return "Active";
-  if (name === "Service" && !w.crew[p.recipient ?? 0]?.wear) return "No wear";
+  if (name === "Service" && !w.crew[recipientIndex(w, p)]?.wear)
+    return "No wear";
   if (p.cargo && ["Mine", "Chop", "Fish", "Hunt"].includes(name))
     return "Deliver cargo first";
-  if (j.build && name !== "Turret" && w.flags[j.site]) return "Built";
+  if (j.build && !placements.includes(name) && w.flags[j.site]) return "Built";
   if (name === "Repair" && !w.flags.broken) return "No damage";
   if (name === "Generator" && w.flags.broken) return "Use Repair";
   if (name === "Hunt" && (!w.hunt || w.hunt.gone || w.flags["hunt" + w.day]))
     return "Returns tomorrow";
   if (name === "Logs" && w.flags["logs" + w.day]) return "Returns tomorrow";
+  if (name === "Hunt" && !w.hunt?.load && !weapon(w, p))
+    return "Need a working firearm and rounds, or bow and arrows";
+  if (
+    name === "Hunt" &&
+    w.crew.some((c) => c !== p && c.health && c.task === "Hunt")
+  )
+    return "Already tracking";
+  if (name === "Explore" && Object.keys(clues).every((id) => w.flags[id]))
+    return "All locations found";
   const missing = j.needs.find((id) => !w.flags[id]);
   if (missing) return "Requires " + landmark(missing).label;
-  for (const [key, n] of Object.entries(j.cost))
+  if (
+    name === "Surgery" &&
+    !w.crew.some(
+      (c) =>
+        c !== p &&
+        c.health &&
+        c.health < 100 &&
+        (!p.patient || c.id === p.patient),
+    )
+  )
+    return "Choose an injured patient";
+  for (const [key, n] of Object.entries(cost(w, name)))
     if (w.stock[key as keyof Stock] < n) return "Need " + n + " " + key;
   return "";
 }
-export const costText = (name: string) =>
-  Object.entries(jobs[name].cost)
+export function recipientIndex(w: World, p: Person) {
+  return w.crew[p.recipient ?? 0]?.health
+    ? (p.recipient ?? 0)
+    : w.crew.findIndex((c) => c.health);
+}
+export function cost(w: World, name: string): Partial<Stock> {
+  const recipe = jobs[name].cost;
+  return recipe.medicine && w.stock.kits ? { kits: 1 } : recipe;
+}
+export const costText = (name: string, w: World) =>
+  Object.entries(cost(w, name))
     .map(([k, v]) => v + " " + k)
     .join(" · ");
 export function timer(p: Person) {
   if (p.rest > 0) return "Break · " + Math.ceil(p.rest) + "s";
   if (p.visit) {
     const v = p.visit;
-    if (v.phase === "return" || v.phase === "exit")
+    if (v.building === "clinic" || v.building === "bunks") {
+      if (v.phase !== "inside")
+        return (
+          (v.phase === "exit" ? "Leaving · " : "Entering · ") +
+          landmark(v.building).label
+        );
+      if (p.task === "Patient") return "In surgery";
+    } else if (v.phase === "return" || v.phase === "exit")
       return "Returning · " + p.task;
-    if (v.fetch || v.phase !== "inside")
+    else if (v.fetch || v.phase !== "inside")
       return v.building === "workshop"
         ? "Collecting parts"
         : "Collecting supplies";
@@ -266,6 +324,10 @@ export function timer(p: Person) {
   );
 }
 
+export function duration(w: World, p: Person, name: string) {
+  if (name === "Hunt" && w.hunt?.load) return 1.5;
+  return allowed(p, name) ? seconds(name) : Math.ceil(seconds(name) * 1.5);
+}
 export function seconds(name: string) {
   const j = jobs[name];
   if (["Logs", "Pick up", "Supplies", "Recover", "Forage"].includes(name))

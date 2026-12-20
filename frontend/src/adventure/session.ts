@@ -15,7 +15,8 @@ import { display } from "./display";
 import { checkpoint, load, resume, conversation } from "./persistence";
 import { interact, moveTo, select, nearby, cancel } from "./controller";
 import { weather } from "./weather";
-import { landmark, index, passable, base } from "./geography";
+import { placements, allowed } from "./jobs";
+import { landmark, index, passable, base, forest } from "./geography";
 import { Soundscape } from "./audio";
 import { known } from "./exploration";
 import { assign } from "./ai";
@@ -181,7 +182,7 @@ export function dispatch(i: number) {
   redraw();
 }
 export function command(p: Person, job: Person["task"]) {
-  if (job === "Trap" || job === "Turret") {
+  if (placements.includes(job)) {
     placement = job;
     select(world, world.crew.indexOf(p));
     open("");
@@ -355,7 +356,20 @@ export function boot(host: HTMLElement, v: View) {
       redraw();
       return;
     }
-    const b = nearby(world, dest, 0.78);
+    // An upright pine extends two tiles above its collision cell.
+    // Use its canopy as a click target too, without stealing other interactions.
+    const b =
+      nearby(world, dest, 0.78) ??
+      (allowed(actor(world), "Chop", world)
+        ? forest.find(
+            (t) =>
+              t.x === dest.x &&
+              t.y > dest.y &&
+              t.y <= dest.y + 2 &&
+              known(world).has(index(t)) &&
+              !world.flags["cut" + t.id],
+          )
+        : undefined);
     if (b && known(world).has(index(b))) action(b);
     else moveTo(world, dest);
   });

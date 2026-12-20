@@ -14,9 +14,23 @@ import { route, follow } from "./navigation";
 import { add } from "./resources";
 import { clues } from "./story";
 import { deliver, unload } from "./logistics";
-import { jobs, blocked, sites, seconds, quarters } from "./jobs";
+import { fireWeapon, weapon, firingLane } from "./wildlife";
+import {
+  jobs,
+  blocked,
+  sites,
+  seconds,
+  quarters,
+  cost,
+  duration,
+  placements,
+  allowed,
+  recipientIndex,
+} from "./jobs";
 
 export function clear(p: Person) {
+  if (p.visit?.phase === "inside") p.y = landmark(p.visit.building).y + 1;
+  p.admitted = undefined;
   p.visit = undefined;
   p.target = "";
   p.site = undefined;
@@ -35,8 +49,12 @@ export function start(
   time: number,
   range = 1.4,
 ) {
-  const path = route(p, target, range, w);
-  if (!path.length && dist(p, target) > range + 0.15) return false;
+  const origin =
+    p.visit?.phase === "inside"
+      ? { x: p.x, y: landmark(p.visit.building).y + 1 }
+      : p;
+  const path = route(origin, target, range, w);
+  if (!path.length && dist(origin, target) > range + 0.15) return false;
   clear(p);
   p.path = path;
   p.target = id;
@@ -62,16 +80,18 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
     clear(p);
     return true;
   }
-  if (name === "Deliver") return deliver(w, p);
+  if (name === "Deliver") {
+    clear(p);
+    return deliver(w, p);
+  }
   if (name === "Self care")
     item = { ...p, id: p.id, label: p.name, kind: "patient" };
-  if (["Turret", "Trap"].includes(name) && !item)
-    return fail("Choose a location");
+  if (placements.includes(name) && !item) return fail("Choose a location");
   const j = jobs[name];
   let dest: Point | undefined = item ?? (j.site ? landmark(j.site) : undefined),
     id = item?.id ?? j.site;
   if (kit[name] || name === "Service") {
-    const who = w.crew[p.recipient ?? 0];
+    const who = w.crew[recipientIndex(w, p)];
     if (!who?.health || (name !== "Service" && who[kit[name]]))
       return fail("Choose a living recipient without this item");
     p.recipient = w.crew.indexOf(who);
@@ -97,11 +117,14 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
     log(w, p.name + " · sleeping here");
     return true;
   }
-  if (name === quarters)
-    dest = {
-      x: 24 + w.crew.indexOf(p),
-      y: [0, 4].includes(w.crew.indexOf(p)) ? 37 : 38,
-    };
+  if (name === quarters) dest = landmark("bunks");
+  if (name === "Surgery" || name === "Medical kit") dest = landmark("clinic");
+  if (
+    name === "Chop" &&
+    item &&
+    (!forest.some((t) => t.id === item!.id) || w.flags["cut" + item.id])
+  )
+    return fail("Already felled");
   if (name === "Hunt") {
     const prey = w.hunt;
     if (!prey || prey.gone) return fail("No fresh tracks today");
@@ -109,6 +132,8 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
     id = prey.id;
   }
   if (name === "Warm up") dest = { x: 30 + w.crew.indexOf(p), y: 33 };
+  if (name === "Explore" && item && w.flags[item.id])
+    return fail("Already discovered");
   if (name === "Explore" && !item) {
     id = Object.keys(clues).find((k) => !w.flags[k]) ?? "";
     dest = landmark(id);
@@ -148,15 +173,22 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
   }
   if (!dest || !id) return fail("No available target");
   const fetch = j.build && !!(j.cost.parts || j.cost.wood);
-  const building = fetch
-    ? j.cost.parts
-      ? "workshop"
-      : "cabin"
-    : j.site === "cabin" || (!j.build && j.site === "workshop")
-      ? j.site
-      : undefined;
+  const building =
+    name === quarters
+      ? "bunks"
+      : name === "Surgery" || name === "Medical kit"
+        ? "clinic"
+        : fetch
+          ? j.cost.parts
+            ? "workshop"
+            : "cabin"
+          : j.site === "cabin" || (!j.build && j.site === "workshop")
+            ? j.site
+            : undefined;
   const door = building ? landmark(building) : undefined;
-  const destination = fetch ? { x: dest.x, y: dest.y } : { x: p.x, y: p.y };
+  const destination = fetch
+    ? { x: dest.x, y: dest.y }
+    : { x: p.x, y: p.y + (p.visit?.phase === "inside" ? 1 : 0) };
   const action =
     name === quarters
       ? "Sleep"
@@ -165,22 +197,66 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
         : name === "Explore"
           ? "Inspect"
           : name;
-  const workTime = name === "Hunt" && w.hunt?.load ? 1.5 : seconds(name);
+  const workTime = duration(w, p, name);
+  const patient =
+    name === "Surgery"
+      ? w.crew
+          .filter(
+            (c) =>
+              c !== p &&
+              c.health &&
+              c.health < 100 &&
+              (!p.patient || c.id === p.patient),
+          )
+          .sort((a, b) => a.health - b.health)[0]
+      : undefined;
+
+  const live = name === "Hunt" && !w.hunt?.load;
+  if (
+    placements.includes(name) &&
+    w.defenses.some((b) => !b.gone && dist(b, dest!) < 1)
+  )
+    return fail("Site occupied");
   if (
     !start(
       w,
       p,
       door ? { x: door.x, y: door.y + 1 } : dest,
       id,
-      building ? "Collect" : action,
+      building && building !== "bunks" && building !== "clinic"
+        ? "Collect"
+        : action,
       workTime,
-      door || name === quarters || name === "Warm up" ? 0 : 1.4,
+      door || name === "Warm up"
+        ? 0
+        : live
+          ? 4.5
+          : name === "Chop"
+            ? 1.42
+            : 1.4,
     )
   )
     return fail("Route blocked");
   if (building)
     p.visit = { building, phase: "approach", elapsed: 0, destination, fetch };
-  if (name === "Trap" || name === "Turret") p.site = { x: dest.x, y: dest.y };
+  if (patient) {
+    const step = { x: landmark("clinic").x, y: landmark("clinic").y + 1 };
+    if (!start(w, patient, step, "clinic", "Patient", 0, 0)) {
+      clear(p);
+      return fail("Patient cannot reach Clinic");
+    }
+    patient.task = "Patient";
+    patient.visit = {
+      building: "clinic",
+      phase: "approach",
+      elapsed: 0,
+      destination: step,
+      fetch: false,
+    };
+    p.admitted = patient.id;
+    log(w, patient.name + " admitted for surgery");
+  }
+  if (placements.includes(name)) p.site = { x: dest.x, y: dest.y };
   p.task = name;
   log(w, p.name + " → " + name + " · " + workTime + "s");
   return true;
@@ -204,7 +280,7 @@ export function useItem(w: World, p: Person, b: Item) {
     return;
   }
   if (b.id === "pier") {
-    assign(w, p, p.id === "Victor" && w.flags.rod ? "Fish" : "Water");
+    assign(w, p, allowed(p, "Fish", w) && w.flags.rod ? "Fish" : "Water");
     return;
   }
   const name = sites.has(b.id)
@@ -247,6 +323,41 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     return;
   }
   const name = p.task;
+  const patient =
+    name === "Surgery" ? w.crew.find((c) => c.id === p.admitted) : undefined;
+  const leave = (msg: string) => {
+    log(w, p.name + " · " + msg);
+    if (p.visit?.phase !== "inside") return clear(p);
+    p.y = landmark(p.visit.building).y + 1;
+    p.visit.phase = "exit";
+    p.visit.elapsed = 0;
+    p.action = "Exit";
+  };
+  if (p.visit?.phase !== "exit") {
+    if (
+      name === "Patient" &&
+      !w.crew.some(
+        (c) =>
+          c.health &&
+          c.task === "Surgery" &&
+          c.admitted === p.id &&
+          c.visit?.phase !== "exit",
+      )
+    )
+      return leave("Leaving Clinic");
+    if (
+      name === "Surgery" &&
+      (!patient?.health ||
+        patient.task !== "Patient" ||
+        !w.flags.clinic ||
+        !p.visit)
+    )
+      return leave("Surgery cancelled");
+    if (name === quarters && (!w.flags.bunks || !p.visit))
+      return leave("Beds unavailable");
+  }
+  if (name === "Recover" && !w.crew.find((c) => c.id === p.target)?.cargo)
+    return stop("Load already recovered");
   if (name === "Treat") {
     const patient = w.crew.find((c) => c.id === p.target)!;
     if (!patient?.health) return stop("Patient lost");
@@ -260,8 +371,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     return;
   }
   if (p.action === "Walk") return clear(p);
-  // The front step stays navigable. The renderer moves the sprite through
-  // the doorway while the job is inside, without opening up solid walls.
+  // Navigate to the front step, then cross the threshold without opening solid walls.
   const v = p.visit;
   if (v) {
     v.elapsed += dt;
@@ -273,17 +383,27 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     }
     if (v.phase === "enter") {
       if (v.elapsed < 0.45) return;
+      const room = landmark(v.building);
+      if (dist(p, { x: room.x, y: room.y + 1 }) > 0.1)
+        return stop("Door blocked");
+      p.y = room.y;
       v.phase = "inside";
       v.elapsed = 0;
+    }
+    if (v.phase === "inside") {
+      if (name === "Patient") return;
+      if (name === "Surgery" && patient?.visit?.phase !== "inside") return;
     }
     if (v.phase === "inside" && v.fetch) {
       if (v.elapsed < 1.5) return;
       fx.sound("pickup", p);
+      p.y = landmark(v.building).y + 1;
       v.phase = "exit";
       v.elapsed = 0;
     }
     if (v.phase === "exit") {
       if (v.elapsed < 0.45) return;
+      if (v.building === "clinic" || v.building === "bunks") return clear(p);
       v.phase = "return";
       p.face = 0;
       const end = {
@@ -308,6 +428,19 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     if (unload(w, p, fx)) clear(p);
     else if (!deliver(w, p)) clear(p);
     return;
+  }
+  if (name === "Hunt" && w.hunt && !w.hunt.load) {
+    if (!weapon(w, p)) return stop("No ammunition for the hunt");
+    if (w.hunt.flight || p.cool > 0) return;
+    const quarry = w.hunt;
+    if (!firingLane(w, p, quarry)) {
+      const path = route(p, quarry, 0, w);
+      const aim = path.findIndex((q) => firingLane(w, q, quarry));
+      p.path = aim < 0 ? path : path.slice(0, aim + 1);
+      if (!p.path.length) return stop("Lost the trail");
+      return;
+    }
+    p.face = w.hunt.x < p.x ? 1 : 2;
   }
   const j = jobs[name];
   if (!j) return clear(p);
@@ -349,19 +482,33 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
   }
   if (p.progress < p.duration) return;
   const reason = blocked(w, p, name);
-  if (reason) return stop(reason + " · work stopped");
+  if (reason)
+    return v?.phase === "inside"
+      ? leave(reason)
+      : stop(reason + " · work stopped");
+  if (
+    placements.includes(name) &&
+    w.defenses.some((d) => !d.gone && dist(d, p.site!) < 1)
+  )
+    return stop("Site occupied");
   const recipient = w.crew[p.recipient ?? 0];
-  if (kit[name] && (!recipient.health || recipient[kit[name]]))
+  if (
+    (kit[name] && (!recipient.health || recipient[kit[name]])) ||
+    (name === "Service" && !recipient.health)
+  )
     return stop("Equipment target unavailable");
   const patients = w.crew.filter(
     (c) =>
       c.health &&
       c.health < 100 &&
-      (name === "Treat" ? c.id === p.target : dist(c, landmark("clinic")) < 4),
+      (name === "Treat"
+        ? c.id === p.target
+        : c === patient && c.visit?.phase === "inside"),
   );
   if (["Treat", "Surgery"].includes(name) && !patients.length)
     return stop("No injured patients here");
-  for (const [key, n] of Object.entries(j.cost)) w.stock[key as Supply] -= n;
+  for (const [key, n] of Object.entries(cost(w, name)))
+    w.stock[key as Supply] -= n;
   const harvest = (kind: Supply, qty: number) => {
     p.cargo = { kind, qty };
     fx.sound("complete", p);
@@ -371,7 +518,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     );
     if (!deliver(w, p)) clear(p);
   };
-  if (name === "Turret" || name === "Trap") {
+  if (placements.includes(name)) {
     w.defenses.push({
       ...p.site!,
       kind: name.toLowerCase(),
@@ -382,7 +529,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     w.flags[name.toLowerCase()] = true;
   } else if (j.build) {
     w.flags[j.site] = true;
-    if (name === "Campfire") w.heat = true;
+
     if (name === "Radio") {
       add(w, "fuel", 12);
       add(w, "food", 16);
@@ -403,7 +550,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
         p.health = clamp(p.health + 35);
         break;
       case "Medical kit":
-        add(w, "medicine", 3);
+        add(w, "kits", 1);
         break;
       case "Light fire":
         w.flags.fire = w.heat = true;
@@ -444,10 +591,28 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
         w.flags[p.target] = true;
         log(w, clues[p.target]);
         break;
-      case "Chop":
+      case "Chop": {
+        const tree = lookup(w, p.target);
+        if (!tree) return stop("Already felled");
         fx.sound("fall", p);
-        w.flags["cut" + p.target] = true;
-        return harvest("wood", 18);
+        w.flags["cut" + tree.id] = true;
+        const pile = {
+          x: tree.x,
+          y: tree.y,
+          id: "logs-" + tree.id,
+          kind: "branch",
+          label: "Felled pine",
+          load: { kind: "wood" as const, qty: 18 },
+        };
+        w.items.push(pile);
+        log(w, "Pine felled · collecting 18 wood");
+        p.task = "Pick up";
+        p.action = "Haul";
+        p.target = pile.id;
+        p.progress = 0;
+        p.duration = 1.5;
+        return;
+      }
       case "Hunt": {
         const prey = w.hunt;
         if (!prey || prey.id !== p.target || prey.gone)
@@ -458,7 +623,20 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
           fx.sound("pickup", p);
           return stop("Recovered " + prey.load.qty + " food");
         }
-        return harvest("food", 22);
+        fireWeapon(w, p, prey, fx);
+        log(w, p.name + " hunted a goat · collecting meat");
+        fx.sound("hit", prey);
+        prey.gone = false;
+        prey.load = { kind: "food", qty: 22 };
+        prey.kind = "bones";
+        prey.label = "Goat meat";
+        p.task = "Pick up";
+        p.action = "Haul";
+        p.target = prey.id;
+        p.duration = 1.5;
+        p.progress = 0;
+        p.path = route(p, prey, 1.4, w);
+        return;
       }
       case "Fish":
         return harvest("food", 16);
@@ -478,6 +656,8 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
           w.boost = 180;
           log(w, "Double damage · 180 min");
         }
+        if (!p.cargo && p.action === "Haul")
+          return harvest(b.load.kind, b.load.qty);
         const amount = name === "Logs" ? Math.max(9, b.load.qty) : b.load.qty;
         add(w, b.load.kind, amount);
         fx.sound("pickup", p);
@@ -485,6 +665,19 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
       }
     }
   if (v?.phase === "inside") {
+    if (v.building === "bunks" || v.building === "clinic") {
+      fx.sound("complete", p);
+      if (patient)
+        log(
+          w,
+          patient.name +
+            " · " +
+            Math.ceil(patient.health) +
+            " HP after surgery",
+        );
+      return leave(name + " complete");
+    }
+    p.y = landmark(v.building).y + 1;
     v.phase = "exit";
     v.elapsed = 0;
     p.action = "Collect";
