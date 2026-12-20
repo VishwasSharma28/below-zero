@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+mangum
+boto3
+pydantic>=2
+python-dotenv

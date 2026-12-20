@@ -1,0 +1,111 @@
+import os
+import logging
+from pydantic import TypeAdapter
+from . import aws
+from .models import Reaction
+from .engine import living, validate
+
+VOICE = {
+    "marcus": ("Every degree counts.", "I ran the numbers. We need a margin."),
+    "elena": ("I'll check on everyone after.", "Someone has to look after this crew."),
+    "victor": (
+        "Let's move before the trail goes cold.",
+        "Give me a clear shot at tomorrow.",
+    ),
+    "sofia": (
+        "I spotted tracks near the ridge.",
+        "Wonder what that light was beyond the pass.",
+    ),
+    "noah": (
+        "I'll get it done. Just keep the lamp on.",
+        "One more shift. I can do this.",
+    ),
+}
+
+
+def simulated(g):
+    p = g.pending
+    jobs = p.jobs.copy()
+    result = []
+    for s in living(g):
+        job = jobs[s.id]
+        reason = f"{s.role} assigned to {job.lower()}"
+        line = VOICE[s.id][g.day % 2]
+        if s.fatigue >= 80 and job != "Rest":
+            jobs[s.id] = "Rest"
+            reason = "Exhausted"
+            line = "I can barely stand. I need sleep."
+        elif (
+            g.weather == "Blizzard"
+            and s.id in ("marcus", "noah")
+            and job in ("Hunt", "Explore", "Gather")
+        ):
+            jobs[s.id] = "Repair"
+            try:
+                validate(g, p, jobs)
+            except ValueError:
+                jobs[s.id] = "Rest"
+            reason = "Blizzard exposure"
+            line = "Visibility's zero. I'm staying inside."
+        elif p.rations < 2:
+            line = [
+                "Those portions won't cover our workload.",
+                "Give my share to the sick.",
+                "Next kill is mine.",
+                "I'll look for another cache.",
+                "Is that all we have left?",
+            ][g.survivors.index(s)]
+        elif s.hunger > 50:
+            line = "Yesterday's meal wasn't enough. " + line
+        elif s.warmth < 40:
+            line = "Still thawing out from last night. " + line
+        else:
+            line = job + " duty? " + line
+        result.append(
+            Reaction(
+                character_id=s.id,
+                decision="accept" if jobs[s.id] == job else "refuse",
+                reason=reason,
+                dialogue=line,
+                proposed_action=jobs[s.id],
+            )
+        )
+    return result
+
+
+def parse(g, raw):
+    rows = TypeAdapter(list[Reaction]).validate_json(raw, strict=True)
+    jobs = {r.character_id: r.proposed_action for r in rows}
+    validate(g, g.pending, jobs)
+    if len(rows) != len(jobs) or any(
+        (r.decision == "accept")
+        != (g.pending.jobs[r.character_id] == r.proposed_action)
+        for r in rows
+    ):
+        raise ValueError("Inconsistent decisions")
+    return rows
+
+
+def decide(g):
+    try:
+        stub = aws.mode == "stub"
+        model = "simulated" if stub else os.environ["BEDROCK_MODEL_ID"]
+        prompt = """You are a winter survival crew. Return ONLY a JSON array, one entry per living character, in character, reacting to pending assignments, history and weather.
+ Each entry has character_id, decision (accept or refuse), reason, dialogue (short first person), proposed_action (Repair costs 3 wood, Treat costs 1 medicine, Hunt, Gather, Explore or Rest). Accept keeps assignment, refuse changes it. Respect total budget after heating. """ + g.model_copy(
+            update={"history": g.history[-2:]}
+        ).model_dump_json()
+        response = aws.client("bedrock-runtime").converse(
+            modelId=model,
+            messages=[{"role": "user", "content": [{"text": prompt}]}],
+            inferenceConfig={"maxTokens": 1200, "temperature": 0.3},
+        )
+        if not stub:
+            if response["stopReason"] != "end_turn":
+                raise ValueError("Incomplete reply")
+            return parse(
+                g, response["output"]["message"]["content"][0]["text"]
+            ), "Live proxy" if aws.mode == "proxy" else "Amazon Bedrock"
+    except Exception as exc:
+        logging.warning("Inference unavailable: %s", type(exc).__name__)
+        return simulated(g), "Simulated fallback"
+    return simulated(g), "Simulated AI"
