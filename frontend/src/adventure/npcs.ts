@@ -1,4 +1,39 @@
 import { type World, log } from "./types";
+import { landmark, base } from "./geography";
+import { route, follow } from "./navigation";
+import { night } from "./clock";
+
+export function guests(w: World) {
+  return (w.guests ??= base
+    .filter((b) => b.kind === "npc")
+    .map((b) => ({ ...b, face: 0, moving: false, path: [], destination: "" })));
+}
+export function neighbours(w: World, dt: number) {
+  for (const g of guests(w)) {
+    if (!w.flags[g.id]) continue;
+    const dest = night(w)
+      ? g.id === "ren"
+        ? "north"
+        : "bunks"
+      : g.id === "ivan"
+        ? w.minute < 270
+          ? "storage"
+          : "camp"
+        : g.id === "aya"
+          ? "pier"
+          : "relay";
+    if (g.destination !== dest) {
+      g.path = route(g, landmark(dest));
+      g.destination = dest;
+    }
+    follow(g, dt * 1.85);
+    if (!g.path.length && dest === "storage" && !w.flags["gift" + w.day]) {
+      w.flags["gift" + w.day] = true;
+      w.stock.food = Math.min(999, w.stock.food + 4);
+      log(w, "Ivar delivered four portions of game.");
+    }
+  }
+}
 export const people: Record<
   string,
   { name: string; line: string; offer: string; after: string }

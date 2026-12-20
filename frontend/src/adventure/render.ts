@@ -35,6 +35,7 @@ function glow(c: Pen, x: number, y: number, r: number, strength: number) {
   c.fillRect(x - r, y - r, r * 2, r * 2);
   c.restore();
 }
+import { guests } from "./npcs";
 const npcs = ["ivan", "aya", "ren"];
 function mood(p: Person): Mood {
   if (!p.health) return "sleep";
@@ -126,7 +127,11 @@ export class View {
       }
     const draw: { y: number; paint: () => void }[] = [];
     const lights: { x: number; y: number; r: number; power: number }[] = [];
-    for (const b of [...base, ...w.items]) {
+    for (const b of [
+      ...base.filter((b) => b.kind !== "npc"),
+      ...w.items,
+      ...guests(w),
+    ]) {
       if (!within(b) || b.gone || (b.load && base.includes(b))) continue;
       const x = Math.round(b.x * T),
         y = Math.round(b.y * T),
@@ -151,9 +156,9 @@ export class View {
               c,
               this.sheet,
               5 + npcs.indexOf(b.id),
-              0,
-              "idle",
-              Math.floor(t * 2) % 4,
+              guests(w).find((g) => g.id === b.id)?.face ?? 0,
+              guests(w).find((g) => g.id === b.id)?.moving ? "walk" : "idle",
+              Math.floor(t * 6) % 4,
               0,
               0,
             );
@@ -335,7 +340,7 @@ export function drawMap(c: Pen, w: World) {
       area({ x, y }) === "Mirror lake" ? "#5f9fca" : "#b8cfdd",
     );
   }
-  for (const b of base)
+  for (const b of [...base.filter((b) => b.kind !== "npc"), ...guests(w)])
     if (visible.has(index(b))) {
       const x = 5 * b.x,
         y = 5 * b.y;

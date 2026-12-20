@@ -12,6 +12,7 @@ import { base, landmark } from "./geography";
 import { needs, supplies } from "./resources";
 import { worker } from "./ai";
 import { direct } from "./controller";
+import { neighbours } from "./npcs";
 import { wildlife } from "./wildlife";
 import { dawn, conclude } from "./story";
 import { reveal } from "./exploration";
@@ -127,6 +128,9 @@ export function tick(
       ];
       const speaker = group[Math.floor(rng(w) * group.length)];
       log(w, speaker.name + ": " + lines[w.crew.indexOf(speaker)]);
+      const listener = group.find((c) => c !== speaker)!;
+      if (fx.fire) fx.fire(listener.name);
+      else log(w, listener.name + ": We'll see it through. One more night.");
       if (w.stock.food) {
         w.stock.food--;
         group.forEach((c) => {
@@ -150,6 +154,7 @@ export function tick(
       }
     }
   }
+  neighbours(w, dt);
   wildlife(w, dt, fx);
   if (stride)
     w.beasts.filter((b) => b.moving).forEach((b) => fx.tracks(b, true));

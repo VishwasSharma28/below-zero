@@ -90,3 +90,84 @@ def save(id: UUID, state: Adventure):
     except db.exceptions.ConditionalCheckFailedException:
         raise HTTPException(409, "Newer checkpoint exists")
     return {"revision": state.revision}
+
+
+class Campfire(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    day: int = Field(ge=1, le=7)
+    speaker: Literal["Marcus", "Elena", "Victor", "Sofia", "Noah"]
+    weather: Literal["Blizzard", "Snowfall", "Clear", "Deep freeze"]
+    stock: Stock
+    critical: int = Field(ge=0, le=5)
+    watch: bool
+    signal: bool
+
+
+class Dialogue(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    line: str = Field(min_length=2, max_length=150, pattern=r"\S")
+
+
+@router.post("/{id}/fire")
+def campfire(id: UUID, scene: Campfire):
+    """One optional line per evening. Only local simulation can schedule jobs or change stats."""
+    from os import getenv
+
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    lines = {
+        "Marcus": "If the pipes freeze tonight, we lose the morning thaw."
+        if scene.stock.fuel < 7
+        else "I've put a wrench under every bunk. Knock twice if the pipes go quiet.",
+        "Elena": "Keep the nearest bed free. I'm expecting company."
+        if scene.critical
+        else "Let me see your fingers. Numb is worse than sore.",
+        "Victor": "Save the bones for broth. Tomorrow I’ll try the eastern shore."
+        if scene.stock.food < 20
+        else "I heard an answer to that howl. It came from inside the fence.",
+        "Sofia": "The pauses in that signal spell a name. I think the operator knows us."
+        if scene.signal
+        else "The tracks turn east at the pass. Someone went back for the others.",
+        "Noah": "Hearing boots on the watch platform helps me sleep."
+        if scene.watch
+        else "I can take first watch. Just leave a lantern where I can see it.",
+    }
+    try:
+        result = aws.client("bedrock-runtime").converse(
+            modelId="simulated"
+            if aws.mode == "stub"
+            else getenv("BEDROCK_MODEL_ID", ""),
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "text": "Write one short in-character campfire remark in this Arctic survival game. Marcus is practical, Elena compassionate, Victor bold, Sofia curious, Noah anxious. React to the supplies, weather or missing villagers. Only return JSON with one string field named line, max 150 characters. "
+                            + scene.model_dump_json()
+                        }
+                    ],
+                }
+            ],
+            inferenceConfig={"maxTokens": 120, "temperature": 0.6},
+        )
+        if aws.mode == "stub":
+            return {"source": "Simulated AI", "line": lines[scene.speaker]}
+        if result["stopReason"] != "end_turn":
+            raise ValueError("Truncated response")
+        message = Dialogue.model_validate_json(
+            result["output"]["message"]["content"][0]["text"]
+        )
+        return {
+            "source": "Live proxy" if aws.mode == "proxy" else "Amazon Bedrock",
+            "line": message.line,
+        }
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        IndexError,
+        BotoCoreError,
+        ClientError,
+        TimeoutError,
+    ):
+        return {"source": "Simulated fallback", "line": lines[scene.speaker]}

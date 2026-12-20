@@ -54,3 +54,23 @@ export function checkpoint(
       )
       .catch(() => notify("Local save"));
 }
+
+export async function conversation(w: World, speaker: string, weather: string) {
+  const scene = {
+    speaker,
+    weather,
+    day: w.day,
+    stock: w.stock,
+    critical: w.crew.filter((p) => p.health && p.health < 55).length,
+    watch: w.crew.some((p) => p.action === "Watch"),
+    signal: !!w.flags.tower,
+  };
+  const response = await fetch(base + w.id + "/fire", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(scene),
+    signal: AbortSignal.timeout(7500),
+  });
+  if (!response.ok) throw Error("Campfire unavailable");
+  return response.json() as Promise<{ line: string; source: string }>;
+}

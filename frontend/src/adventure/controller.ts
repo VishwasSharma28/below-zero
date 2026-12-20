@@ -8,6 +8,7 @@ import {
   type Item,
 } from "./types";
 import { base, lookup, near, passable } from "./geography";
+import { guests } from "./npcs";
 import { walk } from "./navigation";
 import { assign, start, treat, useItem } from "./ai";
 import { strike } from "./wildlife";
@@ -42,11 +43,12 @@ export function direct(w: World, keys: Set<string>, dt: number) {
 export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
   const p = actor(w);
   return [
+    ...guests(w),
     ...w.items,
     ...base.filter(
       (b) =>
         !b.load &&
-        !["fence", "rock", "pine", "lamp"].includes(b.kind) &&
+        !["npc", "fence", "rock", "pine", "lamp"].includes(b.kind) &&
         !w.flags["cut" + b.id],
     ),
     ...w.crew

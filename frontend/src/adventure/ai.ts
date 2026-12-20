@@ -119,6 +119,7 @@ export function useItem(w: World, p: Person, b: Item) {
     );
     return true;
   }
+  if (clues[b.id]) return start(p, b, b.id, "Inspect", 1.3);
   if (b.kind === "house") {
     p.hidden = !p.hidden;
     log(w, p.hidden ? "Taking cover. Move to leave." : "Left cover.");
@@ -170,7 +171,13 @@ function plan(w: World, p: Person) {
   const patient = w.crew
     .filter((c) => c.health > 0 && c.health < 90)
     .sort((a, b) => a.health - b.health)[0];
-  if (t === "Treat" && patient && patient.health < 55 && w.stock.medicine) {
+  if (
+    t === "Treat" &&
+    patient &&
+    patient.health < 55 &&
+    w.stock.medicine &&
+    p.warmth > 22
+  ) {
     treat(p, patient);
     return;
   }
@@ -286,6 +293,10 @@ function finish(w: World, p: Person, fx: Effects) {
   const b = lookup(w, p.target);
   const job = p.action;
   if (job === "Get tools") {
+    if (!near(p, landmark("workshop"))) {
+      clear(p);
+      return;
+    }
     p.tools = true;
     const dest = lookup(w, p.target.slice(5));
     clear(p);
@@ -303,6 +314,7 @@ function finish(w: World, p: Person, fx: Effects) {
     return;
   }
   if (job === "Deliver" && p.cargo) {
+    if (w.flags.storage && p.name === "Noah") p.cargo.qty++;
     add(w, p.cargo.kind, p.cargo.qty);
     log(w, p.name + " delivered " + p.cargo.qty + " " + p.cargo.kind + ".");
     p.cargo = undefined;
@@ -365,10 +377,11 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
   const manual = p.task === "Idle";
   if (
     !manual &&
+    p.action !== "Sleep" &&
     w.beasts.some(
       (b) =>
         dist(p, b) <
-        (p.action === "Guard" || p.action === "Watch" ? 4.65 : 1.7),
+        (p.action === "Guard" || p.action === "Watch" ? 4.65 : 1.28),
     )
   ) {
     if (p.health < 40) {
@@ -436,6 +449,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     dt *
     (1 + p.rank * 0.025) *
     (1 - p.fatigue * 0.004) *
+    (p.morale < 25 ? 0.7 : 1) *
     (w.flags.workshop && p.action === "Repair" ? 1.25 : 1);
   if (Math.floor(old * 2) !== Math.floor(p.progress * 2)) {
     if (p.action === "Chop") fx.sound("axe");

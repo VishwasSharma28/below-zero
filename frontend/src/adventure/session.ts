@@ -11,7 +11,7 @@ import {
 } from "./types";
 import { type View } from "./render";
 import { display } from "./display";
-import { checkpoint, load, resume } from "./persistence";
+import { checkpoint, load, resume, conversation } from "./persistence";
 import { interact, moveTo, select, nearby, cancel } from "./controller";
 import { weather } from "./weather";
 import { landmark, index } from "./geography";
@@ -111,6 +111,21 @@ export function switchTo(i: number) {
   save(false);
 }
 export const fx = {
+  fire(speaker: string) {
+    const campaign = world,
+      day = world.day;
+    void conversation(world, speaker, weather(world))
+      .catch(() => ({
+        line: "One more night. We'll see it through.",
+        source: "Local fallback",
+      }))
+      .then((reply) => {
+        if (world !== campaign || world.day !== day || world.ending) return;
+        log(world, speaker + ": " + reply.line + " · " + reply.source);
+        sound.play("message");
+        save();
+      });
+  },
   sound: (cue: Cue) => sound.play(cue),
   tracks: (p: { x: number; y: number }, animal: boolean) => {
     view.tracks.push({ x: p.x, y: p.y, animal, born: view.t });
@@ -157,8 +172,9 @@ export function boot(host: HTMLElement, v: View) {
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLSelectElement
+      (e.key !== "Escape" &&
+        (e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLSelectElement))
     )
       return;
     const key = norm(e),

@@ -88,6 +88,19 @@ export function wildlife(w: World, dt: number, fx: Effects) {
     const close = w.crew
       .filter((c) => c.health && !c.hidden)
       .sort((a, c) => dist(a, b) - dist(c, b))[0];
+    if (
+      watched &&
+      b.state === "hunt" &&
+      dist(b, landmark("fire")) < 10 &&
+      w.flags.watch &&
+      b.cool <= 0
+    ) {
+      b.state = "retreat";
+      b.path = route(b, b.home);
+      b.timer = 5;
+      b.cool = 8;
+      log(w, "The watch bell drove a predator back.");
+    }
     const range = (b.bear ? 8 : 7) * level * (night(w) ? 1.6 : 1);
     if (b.timer <= 0) {
       if (close && dist(close, b) < range) {
@@ -115,6 +128,16 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       close.health = clamp(
         close.health - (b.bear ? 21 : 9) * level * (defended ? 0.4 : 1),
       );
+      log(
+        w,
+        close.name + " was struck by a " + (b.bear ? "bear" : "wolf") + "!",
+      );
+      if (close.action === "Sleep") {
+        close.action = "Guard";
+        close.progress = 0;
+        close.duration = 6;
+        close.path = [];
+      }
       if (!close.health) {
         drop(w, close);
         log(w, close.name + " was lost to wildlife.");

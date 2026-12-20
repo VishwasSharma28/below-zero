@@ -50,3 +50,32 @@ def test_checkpoint(monkeypatch):
     assert client.get(url).json() == state
     assert client.post(url, json=state).status_code == 409
     assert client.post(url, json=state | {"day": 8}).status_code == 422
+
+
+def test_fire_dialogue(monkeypatch):
+    class Provider:
+        content = '{"line":"The embers are holding."}'
+
+        def converse(self, **kwargs):
+            return {
+                "stopReason": "end_turn",
+                "output": {"message": {"content": [{"text": self.content}]}},
+            }
+
+    provider = Provider()
+    monkeypatch.setattr(aws, "client", lambda _: provider)
+    monkeypatch.setattr(aws, "mode", "proxy")
+    scene = {
+        "day": 1,
+        "speaker": "Marcus",
+        "weather": "Clear",
+        "stock": {"wood": 6, "fuel": 3, "medicine": 8, "food": 40},
+        "critical": 1,
+        "watch": False,
+        "signal": False,
+    }
+    c = TestClient(app)
+    url = f"/api/adventure/{uuid4()}/fire"
+    assert c.post(url, json=scene).json()["source"] == "Live proxy"
+    provider.content = '{"line":"nice","wood":50}'
+    assert c.post(url, json=scene).json()["source"] == "Simulated fallback"

@@ -66,6 +66,7 @@ export type World = {
   minute: number;
   selected: number;
   crew: Person[];
+  guests?: (Item & Walker & { destination: string })[];
   stock: Stock;
   items: Item[];
   seen: number[];
@@ -79,11 +80,13 @@ export type World = {
   ammo: number;
   heat: boolean;
   meal: number;
+  rations?: "Lean" | "Standard" | "Extra";
   wave: number;
 };
 export type Cue =
   "step" | "axe" | "repair" | "growl" | "click" | "pickup" | "hit" | "message";
 export type Effects = {
+  fire?: (speaker: string) => void;
   sound: (key: Cue) => void;
   tracks: (p: Point, animal: boolean) => void;
 };

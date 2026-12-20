@@ -1,10 +1,29 @@
-# BELOW ZERO
+# BELOW ZERO · The Last Signal
+
+Guide five survivors through seven days in a connected, real-time winter wilderness. Switch between characters, follow the signal over the pass and decide whether to hold Outpost 07 or cross to Northhaven. Original pixel art, procedural sound and offline-friendly gameplay.
+
+## Windows 10 quick start
+
+Install a Windows-compatible Docker Desktop with Linux containers and Compose v2, Python 3.11–3.14 with the Python launcher and Node 22.12+ with npm. Start Docker Desktop. Run these commands from the repository root in PowerShell.
+
+```powershell
+.\scripts\setup.ps1
+.\scripts\dev.ps1 -StartInfrastructure
+```
+
+Open [Outpost 07](http://localhost:5173) in a current desktop browser. Make sure ports 4566, 8000 and 5173 are free. The first run downloads dependencies and the Floci image. No AWS account, API key, Make installation or model subscription is needed. Stop the development servers with Ctrl+C in the launch terminal, then run `.\infrastructure\stop.ps1` to stop Compose without deleting its saves.
+
+On Linux or macOS run `make setup` and `make dev`. See [the adventure guide](ADVENTURE.md) for controls, a demo route, tests, save behaviour and asset provenance.
+
+## Classic campaign
+
+The original turn-based game remains available at [Classic campaign](http://localhost:5173/?classic). It uses a separate save slot. The following sections describe classic mode.
 
 Five survivors must hold Outpost 07 through seven days of Arctic winter. Set rations, manage the fire, assign jobs and read the crew's responses. A rescue convoy arrives at the end of day seven.
 
 ![Outpost 07 at dusk](frontend/public/outpost.png)
 
-## Play locally
+### Classic setup
 
 Use GNU Make, Node 22.12+ with npm, Python 3.11–3.14 with venv and pip or uv, and Docker with Compose v2. Run from the repository root in a Linux or macOS shell. No AWS account or model credentials are needed.
 
@@ -13,7 +32,7 @@ make setup
 make dev
 ```
 
-Open [the game](http://localhost:5173) and [Swagger](http://localhost:8000/docs). Use localhost consistently for CORS. Stop the application with Ctrl+C and run `make stop` to stop Compose. The named volume keeps saves.
+Open [classic mode](http://localhost:5173/?classic) and [Swagger](http://localhost:8000/docs). Use localhost consistently for CORS. Stop the application with Ctrl+C and run `make stop` to stop Compose. The named volume keeps saves.
 
 **Without Docker** install the [Floci 2.7.0 binary](https://github.com/floci-io/floci/releases/tag/2.7.0) as `floci-aws` on PATH or `.floci/floci-aws` in the checkout. Run `make setup` then `make native`. This runs the same game against standalone Floci, storing data under `.floci/data`. Stop with Ctrl+C. Docker integration warnings are expected in standalone mode. Compose and native saves live in separate stores. Only run one stack at a time.
 

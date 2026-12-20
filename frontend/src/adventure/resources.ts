@@ -8,7 +8,7 @@ import {
   rng,
   difficulty,
 } from "./types";
-import { area, landmark, passable } from "./geography";
+import { area, landmark, passable, ice, hash } from "./geography";
 import { temperature } from "./weather";
 import { night } from "./clock";
 export const woodCost: Record<string, number> = {
@@ -50,14 +50,23 @@ export function supplies(w: World) {
   if (!w.heat) log(w, "The fire is out. Bring wood to storage.");
   if (w.meal % 2 === 0) {
     for (const c of [...w.crew].sort((a, b) => b.hunger - a.hunger)) {
-      if (c.health <= 0 || c.hunger < 16) continue;
+      if (c.health <= 0 || c.hunger < (w.rations === "Lean" ? 45 : 16))
+        continue;
       if (w.stock.food) {
         w.stock.food--;
-        c.hunger = clamp(c.hunger - 25);
+        c.hunger = clamp(c.hunger - (hard ? 27 : 25));
       } else c.morale = clamp(c.morale - 8);
     }
+    if (w.rations === "Extra") {
+      for (const c of [...w.crew].sort((a, b) => b.hunger - a.hunger)) {
+        if (c.health && c.hunger > 22 && w.stock.food) {
+          w.stock.food--;
+          c.hunger = clamp(c.hunger - 20);
+        }
+      }
+    }
   }
-  if (w.meal === 0 && w.flags.ivan) add(w, "food", 4);
+
   if (w.meal === 3 || w.meal === 0) {
     for (const [kind, key] of [
       ["berry", "food"],
@@ -66,6 +75,7 @@ export function supplies(w: World) {
       ["bones", "food"],
       ["ore", "medicine"],
     ] as const) {
+      if (w.meal === 3 && kind !== "branch" && rng(w) < 0.65) continue;
       for (let i = 0; i < 40; i++) {
         const x = Math.round(11 + rng(w) * 44),
           y = Math.round(16 + rng(w) * 29);
@@ -82,7 +92,7 @@ export function supplies(w: World) {
             bones: "Caribou remains",
             ore: "Medicinal moss",
           }[kind],
-          load: { kind: key, qty: key === "medicine" ? 2 : 5 },
+          load: { kind: key, qty: key === "medicine" ? 1 : 4 },
         });
         break;
       }
@@ -96,6 +106,16 @@ export function needs(w: World, p: Person, dt: number) {
     byFire = dist(p, landmark("fire")) < 3;
   const asleep = p.action === "Sleep" && !p.path.length;
   const exert = p.moving ? 1.25 : p.progress > 0 ? 1 : 0.5;
+  // Broken ice is visible on the same seeded cells used by the terrain painter.
+  const x = Math.round(p.x),
+    y = Math.round(p.y);
+  if (!w.flags.aya && ice(x, y) && hash(y, x) > 0.76 && p.moving) {
+    p.warmth = clamp(p.warmth - dt * 4);
+    if (!w.flags.crack) {
+      log(w, "Cracking ice! Stay off the dark seams or ask Aya for a route.");
+      w.flags.crack = true;
+    }
+  }
   const powered = w.flags.generator && w.stock.fuel > 0;
   const warmth =
     w.heat && (byFire || (inside && (w.flags.cabin || w.flags.heater)));

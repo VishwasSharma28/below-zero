@@ -432,6 +432,22 @@ function Panel() {
   if (panel === "crew")
     return (
       <Modal title="Survivors">
+        <label>
+          Meal portions{" "}
+          <select
+            style={{ background: "#182938", padding: 6 }}
+            value={w.rations ?? "Standard"}
+            onChange={(e) => {
+              w.rations = e.target.value as typeof w.rations;
+              save();
+              redraw();
+            }}
+          >
+            <option value="Lean">Lean · wait until hungry</option>
+            <option value="Standard">Standard · one serving</option>
+            <option value="Extra">Extra · seconds if hungry</option>
+          </select>
+        </label>
         {w.crew.map((s, i) => (
           <button
             className="row"
