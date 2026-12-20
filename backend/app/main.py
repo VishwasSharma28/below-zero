@@ -90,3 +90,7 @@ def advance(id: UUID, t: Turn) -> Game:
 
 
 app.include_router(api)
+
+from .adventure import router as adventure_router  # noqa: E402
+
+app.include_router(adventure_router)
