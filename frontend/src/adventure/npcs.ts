@@ -23,10 +23,10 @@ export function neighbours(w: World, dt: number) {
           ? "pier"
           : "relay";
     if (g.destination !== dest) {
-      g.path = route(g, landmark(dest));
+      g.path = route(g, landmark(dest), 1.42, w);
       g.destination = dest;
     }
-    follow(g, dt * 1.85);
+    follow(g, dt * 1.85, w);
     if (!g.path.length && dest === "storage" && !w.flags["gift" + w.day]) {
       w.flags["gift" + w.day] = true;
       w.stock.food = Math.min(999, w.stock.food + 4);

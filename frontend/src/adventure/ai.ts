@@ -2,458 +2,338 @@ import {
   type World,
   type Person,
   type Item,
-  type Task,
   type Point,
   type Effects,
+  type Supply,
   dist,
   log,
   clamp,
-  rng,
 } from "./types";
-import { base, forest, landmark, lookup, near, index } from "./geography";
+import { landmark, forest, lookup } from "./geography";
 import { route, follow } from "./navigation";
-import { known } from "./exploration";
-import { night } from "./clock";
-import { weather } from "./weather";
-import { woodCost, add } from "./resources";
-import { strike } from "./wildlife";
+import { add, drop } from "./resources";
 import { clues } from "./story";
+import { jobs, blocked, sites } from "./jobs";
+
 export function clear(p: Person) {
   p.target = "";
-  p.action = "Idle";
-  p.progress = 0;
-  p.duration = 0;
+  p.task = p.action = "Idle";
   p.path = [];
-  p.moving = false;
-  p.think = 0;
-  p.hidden = false;
-}
-export function assign(p: Person, t: Task) {
-  clear(p);
-  p.task = t;
+  p.moving = p.hidden = false;
+  p.rest = p.progress = p.duration = 0;
+  p.tookBreak = false;
 }
 export function start(
+  w: World,
   p: Person,
   target: Point,
   id: string,
   action: string,
   time: number,
-  range = 1.35,
+  range = 1.4,
 ) {
+  const path = route(p, target, range, w);
+  if (!path.length && dist(p, target) > range + 0.15) return false;
   clear(p);
+  p.path = path;
+  p.target = id;
   p.action = action;
   p.duration = time;
-  p.target = id;
-  if (dist(p, target) > range) p.path = route(p, target, range);
-  if (!p.path.length && dist(p, target) > 1.56) {
-    clear(p);
-    p.think = 1;
-    return false;
-  }
   return true;
 }
-const builds = [
-  "heater",
-  "generator",
-  "cabin",
-  "gate",
-  "bunks",
-  "tower",
-  "clinic",
-  "workshop",
-  "storage",
-  "watch",
-];
-export function useItem(w: World, p: Person, b: Item) {
-  const skill = p.name;
-  if (p.cargo) return start(p, landmark("storage"), "storage", "Deliver", 0.7);
-  if (b.load) return start(p, b, b.id, "Collect", 0.8);
-  if (b.kind === "tree")
-    return start(p, b, b.id, "Chop", skill === "Victor" ? 3 : 5);
-  if (b.id === "fire") return start(p, b, b.id, "Warm up", 9);
-  if (b.id === "pier")
-    return start(p, b, b.id, "Fish", skill === "Victor" ? 4 : 7);
-  if (b.id === "pile") {
-    if (!w.heat && w.stock.wood) {
-      w.stock.wood--;
-      w.heat = true;
-      log(w, "The stove is burning again.");
-    } else
-      log(
-        w,
-        "Woodpile · " +
-          w.stock.wood +
-          " logs. The fire draws from here every four hours.",
-      );
-    return true;
-  }
-  if (b.id === "bunks" && w.flags.bunks) return start(p, b, b.id, "Sleep", 24);
-  if (b.id === "watch" && w.flags.watch) return start(p, b, b.id, "Watch", 24);
-  if (woodCost[b.id] && !w.flags[b.id]) {
-    if (w.stock.wood < woodCost[b.id]) {
-      log(w, "Need " + woodCost[b.id] + " wood for " + b.label);
-      return false;
-    }
-    if (!p.tools)
-      return start(p, landmark("workshop"), "tool:" + b.id, "Get tools", 1.2);
-    return start(p, b, b.id, "Repair", skill === "Marcus" ? 5 : 8);
-  }
-  if (b.id === "storage" && w.stock.food && p.hunger > 5) {
-    w.stock.food--;
-    p.hunger = clamp(p.hunger - 28);
-    log(w, p.name + " ate a ration.");
-    return true;
-  }
-  if (b.id === "clinic" && w.stock.medicine && p.health < 95) {
-    w.stock.medicine--;
-    p.health = clamp(p.health + 35);
-    log(w, "Injury dressed.");
-    return true;
-  }
-  if (b.id === "tower" && w.flags.tower) {
-    log(
-      w,
-      w.day >= 5
-        ? "Ren: Follow the relay east. The school is still standing."
-        : "A broken voice repeats ‘…pass… east…’.",
-    );
-    return true;
-  }
-  if (clues[b.id]) return start(p, b, b.id, "Inspect", 1.3);
-  if (b.kind === "house") {
-    p.hidden = !p.hidden;
-    log(w, p.hidden ? "Taking cover. Move to leave." : "Left cover.");
-    return true;
-  }
-  return start(p, b, b.id, "Inspect", 1.3);
-}
-export function treat(p: Person, patient: Person) {
-  start(
-    p,
-    patient,
-    "heal:" + patient.name,
-    "Treat",
-    1.4 + (100 - patient.health) / 23,
-  );
-}
-function plan(w: World, p: Person) {
-  const priority = p.priority,
-    auto = p.task === "Auto";
-  const t = auto
-    ? (
-        {
-          Marcus: "Repair",
-          Elena: "Treat",
-          Victor: "Chop",
-          Sofia: "Explore",
-          Noah: "Haul",
-        } as Record<string, Task>
-      )[p.name]
-    : p.task;
-  const go = (id: string, a: string, d: number) => {
-    const b = landmark(id);
-    if (id === "fire" || id === "bunks") {
-      const i = w.crew.indexOf(p);
-      return start(
-        p,
-        {
-          x: b.x + [-1, 1, -1, 1, 0][i],
-          y: b.y + (id === "bunks" ? 1 : [0, 0, 1, 1, 1][i]),
-        },
-        id,
-        a,
-        d,
-        0,
-      );
-    }
-    return start(p, b, id, a, d);
+const closest = <T extends Point>(p: Person, list: T[]) =>
+  list.sort((a, b) => dist(p, a) - dist(p, b))[0];
+const kit: Record<string, "armour" | "bow" | "gun"> = {
+  Armour: "armour",
+  Bow: "bow",
+  Rifle: "gun",
+};
+export function assign(w: World, p: Person, name: string, item?: Item) {
+  const fail = (msg: string) => {
+    log(w, p.name + " · " + msg);
+    return false;
   };
-  const patient = w.crew
-    .filter((c) => c.health > 0 && c.health < 90)
-    .sort((a, b) => a.health - b.health)[0];
-  if (
-    t === "Treat" &&
-    patient &&
-    patient.health < 55 &&
-    w.stock.medicine &&
-    p.warmth > 22
-  ) {
-    treat(p, patient);
-    return;
-  }
-  if (p.cargo) {
-    go("storage", "Deliver", 0.75);
-    return;
-  }
-  if (
-    p.fatigue >= (priority ? 94 : 80) ||
-    t === "Rest" ||
-    (night(w) && t !== "Watch" && !priority)
-  ) {
-    go("bunks", "Sleep", 22);
-    return;
-  }
-  if (t === "Watch") {
-    go("watch", "Watch", 22);
-    return;
-  }
-  if (
-    t === "Warm up" ||
-    p.warmth < 35 ||
-    (!priority && w.minute >= 740 && w.minute < 960 && t !== "Guard")
-  ) {
-    go("fire", "Warm up", 10);
-    return;
-  }
-  if (t === "Treat" && patient && w.stock.medicine) {
-    treat(p, patient);
-    return;
-  }
-  if (
-    !priority &&
-    weather(w) === "Blizzard" &&
-    ["Explore", "Chop", "Haul", "Forage"].includes(t)
-  ) {
-    go("fire", "Warm up", 6);
-    return;
-  }
-  const available = (id: string) =>
-    !w.crew.some(
-      (c) =>
-        c !== p && c.health && (c.target === id || c.target === "tool:" + id),
-    );
-  if (t === "Repair") {
-    const id = (auto ? builds.slice(0, 3) : builds).find(
-      (id) => !w.flags[id] && w.stock.wood >= woodCost[id] && available(id),
-    );
-    if (id) {
-      useItem(w, p, landmark(id));
-      return;
-    }
-  }
-  const closest = (items: Item[]) =>
-    items.sort((a, b) => dist(a, p) - dist(b, p))[0];
-  const loot = closest(
-    w.items.filter(
-      (b) =>
-        !b.gone &&
-        available(b.id) &&
-        known(w).has(index(b)) &&
-        (t !== "Forage" || b.load?.kind === "food"),
-    ),
-  );
-  if ((t === "Haul" || t === "Forage") && loot) {
-    useItem(w, p, loot);
-    return;
-  }
-  if (t === "Forage" || (auto && t === "Chop" && w.stock.food < 24)) {
-    useItem(w, p, landmark("pier"));
-    return;
-  }
-  if (
-    (t === "Chop" &&
-      (!auto || w.stock.wood < 26 || (w.day === 1 && p.rank < 2))) ||
-    (t === "Haul" && auto && w.stock.wood < 18)
-  ) {
-    const b = closest(
-      forest.filter((b) => !w.flags["cut" + b.id] && available(b.id)),
-    );
-    if (b) {
-      useItem(w, p, b);
-      return;
-    }
-  }
-  if (t === "Explore") {
-    const id = ["camp", "tracks", "relay", "logbook", "north"]
-      .slice(0, auto ? (w.day < 3 ? 1 : w.day < 5 ? 3 : 5) : 5)
-      .find((id) => !w.flags[id] && available(id));
-    if (id) {
-      go(id, "Inspect", 2);
-      return;
-    }
-    if (loot) {
-      useItem(w, p, loot);
-      return;
-    }
-  }
-  if (t === "Guard") {
-    go("gate", "Guard", 12);
-    return;
-  }
-  if (t === "Haul" && auto) {
-    const job = w.crew.find((c) => c.action === "Repair" && c.health);
-    if (job) {
-      go(job.target, "Assist", 3);
-      return;
-    }
-  }
-  go("fire", "Warm up", 5);
-}
-function finish(w: World, p: Person, fx: Effects) {
-  const b = lookup(w, p.target);
-  const job = p.action;
-  if (job === "Get tools") {
-    if (!near(p, landmark("workshop"))) {
-      clear(p);
-      return;
-    }
-    p.tools = true;
-    const dest = lookup(w, p.target.slice(5));
+  const reason = blocked(w, p, name);
+  if (reason) return fail(reason);
+  if (name === "Idle") {
+    drop(w, p);
     clear(p);
-    if (dest && !w.flags[dest.id]) useItem(w, p, dest);
-    return;
+    return true;
+  }
+  const j = jobs[name];
+  let dest: Point | undefined = item ?? (j.site ? landmark(j.site) : undefined),
+    id = item?.id ?? j.site;
+  if (kit[name]) {
+    const who = w.crew[p.recipient ?? w.selected];
+    if (!who?.health || who[kit[name]])
+      return fail("Choose a living recipient without this item");
+    p.recipient = w.crew.indexOf(who);
+  }
+  if (name === "Treat") {
+    const target = w.crew
+      .filter(
+        (c) => c.health && c.health < 100 && (!item || c.name === item.id),
+      )
+      .sort((a, b) => a.health - b.health)[0];
+    if (!target) return fail("No injuries");
+    dest = target;
+    id = target.name;
+  }
+  if (name === "Sleep") {
+    if (!w.flags.bunks) {
+      dest = { x: Math.round(p.x), y: Math.round(p.y) };
+      id = "ground";
+    } else
+      dest = {
+        x: 24 + w.crew.indexOf(p),
+        y: [0, 4].includes(w.crew.indexOf(p)) ? 37 : 38,
+      };
+  }
+
+  if (name === "Warm up") dest = { x: 30 + w.crew.indexOf(p), y: 33 };
+  if (name === "Explore" && !item) {
+    id = Object.keys(clues).find((k) => !w.flags[k]) ?? "";
+    dest = landmark(id);
+  }
+  if (name === "Chop" && !item) {
+    const tree = closest(
+      p,
+      forest.filter((t) => !w.flags["cut" + t.id]),
+    );
+    dest = tree;
+    id = tree?.id;
   }
   if (
-    p.fatigue > 85 &&
-    ["Repair", "Chop", "Fish"].includes(job) &&
-    rng(w) < 0.28
+    name === "Logs" ||
+    name === "Haul" ||
+    name === "Forage" ||
+    name === "Supplies"
   ) {
-    log(w, p.name + " slipped from exhaustion. Work interrupted.");
-    p.health = Math.max(1, p.health - 4);
-    clear(p);
-    return;
-  }
-  if (job === "Deliver" && p.cargo) {
-    if (w.flags.storage && p.name === "Noah") p.cargo.qty++;
-    add(w, p.cargo.kind, p.cargo.qty);
-    log(w, p.name + " delivered " + p.cargo.qty + " " + p.cargo.kind + ".");
-    p.cargo = undefined;
-    fx.sound("pickup");
-  } else if (job === "Treat") {
-    const c = w.crew.find((c) => "heal:" + c.name === p.target);
-    if (c && c.health && near(p, c) && w.stock.medicine && c.health < 100) {
-      w.stock.medicine--;
-      c.health = clamp(
-        c.health + (p.name === "Elena" ? 45 : 22) + (w.flags.clinic ? 10 : 0),
+    const found =
+      item ??
+      closest(
+        p,
+        w.items.filter(
+          (t) =>
+            !t.gone &&
+            t.load &&
+            (name === "Haul" ||
+              (name === "Logs"
+                ? t.load.kind === "wood"
+                : name === "Forage"
+                  ? t.load.kind === "food"
+                  : !["wood", "food"].includes(t.load.kind))),
+        ),
       );
-      log(w, p.name + " treated " + c.name + ".");
-      fx.sound("pickup");
-    }
-  } else if (b) {
-    if (job === "Chop") {
-      w.flags["cut" + b.id] = true;
-      w.items.push({
-        x: p.x,
-        y: p.y,
-        id: "logs" + w.items.length,
-        kind: "logs",
-        label: "Split timber",
-        load: { kind: "wood", qty: p.name === "Victor" ? 7 : 4 },
-      });
-      log(w, p.name + " felled a pine. Timber ready for pickup.");
-    } else if (
-      job === "Repair" &&
-      !w.flags[b.id] &&
-      w.stock.wood >= woodCost[b.id]
-    ) {
-      w.stock.wood -= woodCost[b.id];
-      w.flags[b.id] = true;
-      p.tools = false;
-      log(w, b.label + " restored by " + p.name + ".");
-      fx.sound("pickup");
-    } else if (job === "Collect" && b.load && !b.gone) {
-      b.gone = true;
-      p.cargo = b.load;
-      fx.sound("pickup");
-    } else if (job === "Fish") {
-      p.cargo = { kind: "food", qty: p.name === "Victor" ? 8 : 5 };
-    } else if (job === "Inspect" && clues[b.id]) {
-      w.flags[b.id] = true;
-      log(w, clues[b.id]);
-      fx.sound("message");
-    }
+    dest = found;
+    id = found?.id;
   }
-  if (["Chop", "Treat", "Deliver", "Inspect", "Fish", "Repair"].includes(job))
-    p.rank = Math.min(10, p.rank + 1);
-  clear(p);
-  p.think = 0.3;
-  if (p.cargo) start(p, landmark("storage"), "storage", "Deliver", 0.75);
+  if (!dest || !id) return fail("No available target");
+  if (
+    !start(
+      w,
+      p,
+      dest,
+      id,
+      j.build ? "Repair" : name === "Explore" ? "Inspect" : name,
+      j.minutes / 8,
+      name === "Sleep" || name === "Warm up" ? 0 : 1.4,
+    )
+  )
+    return fail("Route blocked");
+  drop(w, p);
+  p.task = name;
+  log(w, p.name + " → " + name + " · " + j.minutes + " min");
+  return true;
+}
+export function useItem(w: World, p: Person, b: Item) {
+  const name = sites.has(b.id)
+    ? w.flags[b.id]
+      ? (
+          {
+            fire: "Warm up",
+            bunks: "Sleep",
+            clinic: "Surgery",
+            watch: "Watch",
+          } as Record<string, string>
+        )[b.id]
+      : b.id === "generator" && w.flags.broken
+        ? "Repair"
+        : Object.keys(jobs).find((k) => jobs[k].site === b.id && jobs[k].build)
+    : b.load
+      ? p.name === "Noah"
+        ? b.load.kind === "wood" && !w.flags["logs" + w.day]
+          ? "Logs"
+          : "Haul"
+        : b.load.kind === "food"
+          ? "Forage"
+          : "Supplies"
+      : clues[b.id]
+        ? "Explore"
+        : (
+            { tree: "Chop", pier: "Fish", goat: "Hunt", ore: "Mine" } as Record<
+              string,
+              string
+            >
+          )[b.kind];
+  if (name) assign(w, p, name, b);
+  else log(w, b.label + " · open T for available work");
 }
 export function worker(w: World, p: Person, dt: number, fx: Effects) {
-  p.think -= dt;
-  p.cool = Math.max(0, p.cool - dt);
   p.moving = false;
-  if (p.hidden) return;
-  const manual = p.task === "Idle";
-  if (
-    !manual &&
-    p.action !== "Sleep" &&
-    w.beasts.some(
-      (b) =>
-        dist(p, b) <
-        (p.action === "Guard" || p.action === "Watch" ? 4.65 : 1.28),
-    )
-  ) {
-    if (p.health < 40) {
-      if (p.action !== "Hide") start(p, landmark("cabin"), "cabin", "Hide", 6);
-    } else if (p.cool <= 0) strike(w, p, fx);
-  }
-  if (
-    !manual &&
-    !p.priority &&
-    p.action !== "Deliver" &&
-    ["Inspect", "Chop", "Fish", "Collect"].includes(p.action) &&
-    (night(w) || p.warmth < 26 || weather(w) === "Blizzard")
-  )
-    clear(p);
-  if (!p.target && !manual && p.think <= 0) plan(w, p);
   if (!p.target) return;
-  if (p.action === "Treat") {
-    const c = w.crew.find((c) => "heal:" + c.name === p.target)!;
-    if (!c.health || c.health >= 100) {
-      clear(p);
-      return;
+  const stop = (s: string) => {
+    log(w, p.name + " · " + s);
+    clear(p);
+  };
+  if (p.rest > 0) {
+    p.rest = Math.max(0, p.rest - dt);
+    p.fatigue = clamp(p.fatigue - dt * 2);
+    return;
+  }
+  const name = p.task;
+  if (name === "Treat") {
+    const patient = w.crew.find((c) => c.name === p.target)!;
+    if (!patient.health) return stop("Patient lost");
+    if (dist(p, patient) > 1.6 && !p.path.length) {
+      p.path = route(p, patient, 1.42, w);
+      if (!p.path.length) return stop("Patient out of reach");
     }
-    if (!near(p, c) && p.think <= 0) {
-      p.path = route(p, c);
-      p.think = 0.5;
-    }
-    if (near(p, c)) p.path = [];
   }
   if (p.path.length) {
-    follow(
-      p,
-      dt *
-        (p.name === "Sofia" ? 3.45 : 2.85) *
-        (1 - p.fatigue * 0.004) *
-        (p.cargo && p.name !== "Noah" ? 0.7 : 1),
+    follow(p, dt * (p.cargo ? 2.5 : 3.25) * (1 - p.fatigue * 0.004), w);
+    return;
+  }
+  if (p.action === "Walk") return clear(p);
+  if (p.cargo) {
+    const { kind, qty } = p.cargo;
+    const amount = qty + (w.flags.storage ? 2 : 0);
+    add(w, kind, amount);
+    p.cargo = undefined;
+    fx.sound("pickup");
+    return stop("Delivered " + amount + " " + kind);
+  }
+  const j = jobs[name];
+  if (!j) return clear(p);
+  if (
+    name !== "Sleep" &&
+    name !== "Warm up" &&
+    p.fatigue > 72 &&
+    !p.tookBreak
+  ) {
+    p.rest = 5;
+    p.tookBreak = true;
+    log(w, p.name + " taking a 40 min break");
+    return;
+  }
+  const before = p.progress;
+  p.progress += dt;
+  if (
+    Math.floor(before) !== Math.floor(p.progress) &&
+    (name === "Chop" || j.build)
+  )
+    fx.sound(name === "Chop" ? "axe" : "repair");
+  if (p.progress < p.duration) return;
+  const reason = blocked(w, p, name);
+  if (reason) return stop(reason + " · work stopped");
+  const recipient = w.crew[p.recipient ?? w.selected];
+  if (kit[name] && (!recipient.health || recipient[kit[name]]))
+    return stop("Equipment target unavailable");
+  const patients = w.crew.filter(
+    (c) =>
+      c.health &&
+      c.health < 100 &&
+      (name === "Treat"
+        ? c.name === p.target
+        : dist(c, landmark("clinic")) < 4),
+  );
+  if (["Treat", "Surgery"].includes(name) && !patients.length)
+    return stop("No injured patients here");
+  for (const [key, n] of Object.entries(j.cost)) w.stock[key as Supply] -= n;
+  const deliver = (kind: Supply, qty: number) => {
+    if (
+      !start(
+        w,
+        p,
+        { x: 30 + w.crew.indexOf(p), y: 33 },
+        "fire",
+        "Deliver",
+        0,
+        0,
+      )
+    )
+      return stop("Route blocked");
+    p.cargo = { kind, qty };
+    p.task = name;
+    log(
+      w,
+      p.name + " · " + name + " complete, returning with " + qty + " " + kind,
     );
-    return;
-  }
-  if (p.action === "Walk") {
-    clear(p);
-    return;
-  }
-  const b = lookup(w, p.target);
-  if (!b && !p.target.includes(":")) {
-    clear(p);
-    return;
-  }
-  if (b && !near(p, b)) {
-    clear(p);
-    return;
-  }
-  if (p.action === "Hide") {
-    if (w.beasts.some((b) => dist(p, b) < 6)) return;
-    clear(p);
-    return;
-  }
-  if (p.action === "Assist") {
-    const partner = w.crew.find(
-      (c) => c.action === "Repair" && c.target === p.target && near(p, c),
-    );
-    if (partner) partner.progress += dt * 0.65;
-  }
-  const old = p.progress;
-  p.progress +=
-    dt *
-    (1 + p.rank * 0.025) *
-    (1 - p.fatigue * 0.004) *
-    (p.morale < 25 ? 0.7 : 1) *
-    (w.flags.workshop && p.action === "Repair" ? 1.25 : 1);
-  if (Math.floor(old * 2) !== Math.floor(p.progress * 2)) {
-    if (p.action === "Chop") fx.sound("axe");
-    if (p.action === "Repair") fx.sound("repair");
-  }
-  if (p.progress >= p.duration) finish(w, p, fx);
+  };
+  if (j.build) {
+    w.flags[j.site] = true;
+    if (name === "Campfire") w.heat = true;
+    if (name === "Radio") {
+      add(w, "fuel", 12);
+      add(w, "food", 16);
+      log(w, "Radio relief · 12 fuel and 16 food");
+    }
+  } else if (kit[name]) {
+    recipient[kit[name]] = true;
+    log(w, recipient.name + " equipped " + name);
+  } else
+    switch (name) {
+      case "Repair":
+        w.flags.broken = false;
+        w.flags.generator = true;
+        break;
+      case "Parts":
+        add(w, "parts", 2);
+        break;
+      case "Rounds":
+        w.ammo += 16;
+        break;
+      case "Arrows":
+        add(w, "arrows", 14);
+        break;
+      case "Treat":
+      case "Surgery":
+        patients.forEach(
+          (c) => (c.health = clamp(c.health + (name === "Treat" ? 35 : 60))),
+        );
+        break;
+      case "Explore":
+        w.flags[p.target] = true;
+        log(w, clues[p.target]);
+        break;
+      case "Chop":
+        w.flags["cut" + p.target] = true;
+        return deliver("wood", 18);
+      case "Hunt":
+        w.flags["hunt" + w.day] = true;
+        return deliver("food", 22);
+      case "Fish":
+        return deliver("food", 16);
+      case "Mine":
+        return deliver("iron", 9);
+      case "Logs":
+      case "Haul":
+      case "Forage":
+      case "Supplies": {
+        const b = lookup(w, p.target);
+        if (!b?.load) return stop("Already taken");
+        b.gone = true;
+        if (name === "Logs") w.flags["logs" + w.day] = true;
+        if (b.id.startsWith("boost")) {
+          w.boost = 180;
+          log(w, "Double damage · 180 min");
+        }
+        return deliver(
+          b.load.kind,
+          name === "Logs" ? Math.max(9, b.load.qty) : b.load.qty,
+        );
+      }
+    }
+  fx.sound("pickup");
+  stop(name + " complete");
 }

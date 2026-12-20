@@ -7,17 +7,14 @@ import {
   type Point,
   type Item,
 } from "./types";
-import { base, lookup, near, passable } from "./geography";
+import { base, near, passable } from "./geography";
 import { guests } from "./npcs";
 import { walk } from "./navigation";
-import { assign, start, treat, useItem } from "./ai";
+import { assign, start, useItem } from "./ai";
 import { strike } from "./wildlife";
-import { drop, woodCost } from "./resources";
+
 export function select(w: World, i: number) {
   if (!w.crew[i]?.health || i === w.selected) return;
-  const old = actor(w);
-  if (old.health && old.task === "Idle" && !old.target && !old.hidden)
-    old.task = "Auto";
   w.selected = i;
 }
 export function direct(w: World, keys: Set<string>, dt: number) {
@@ -29,7 +26,7 @@ export function direct(w: World, keys: Set<string>, dt: number) {
     Number(keys.has("s") || keys.has("arrowdown")) -
     Number(keys.has("w") || keys.has("arrowup"));
   if (!x && !y) return false;
-  assign(p, "Idle");
+  assign(w, p, "Idle");
   const speed =
     (dt *
       (keys.has("shift") ? 5 : 3.7) *
@@ -37,7 +34,7 @@ export function direct(w: World, keys: Set<string>, dt: number) {
       (p.cargo && p.name !== "Noah" ? 0.75 : 1)) /
     Math.hypot(x, y);
   if (keys.has("shift")) p.fatigue = Math.min(100, p.fatigue + dt * 1.1);
-  walk(p, x * speed, y * speed);
+  walk(p, x * speed, y * speed, w);
   return true;
 }
 export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
@@ -49,10 +46,11 @@ export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
       (b) =>
         !b.load &&
         !["npc", "fence", "rock", "pine", "lamp"].includes(b.kind) &&
-        !w.flags["cut" + b.id],
+        !w.flags["cut" + b.id] &&
+        !(b.id === "goat" && w.flags["hunt" + w.day]),
     ),
     ...w.crew
-      .filter((c) => c !== p && c.health && c.health < 95)
+      .filter((c) => p.name === "Elena" && c !== p && c.health && c.health < 95)
       .map((c) => ({
         x: c.x,
         y: c.y,
@@ -66,53 +64,42 @@ export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
 }
 export function interact(w: World, fx: Effects, b = nearby(w)) {
   const p = actor(w);
-  if (strike(w, p, fx)) return;
-  if (!b && !p.cargo) {
+  if (w.beasts.some((b) => b.hp > 0 && dist(b, p) < 5)) {
+    if (!strike(w, p, fx) && !p.cool)
+      log(w, "No loaded weapon in range. Close in or withdraw.");
+    return;
+  }
+  if (p.cargo) return;
+  if (!b) {
     log(w, "Approach supplies, a building or a survivor to interact.");
     return;
   }
-  if (b?.kind === "npc" && near(p, b)) return b.id;
-  assign(p, "Idle");
-  if (p.cargo) {
-    useItem(w, p, lookup(w, "storage")!);
-    return;
-  }
-  if (!b) return;
+  if (b.kind === "npc" && near(p, b)) return b.id;
   if (b.kind === "patient") {
-    if (!w.stock.medicine) {
-      log(w, "Out of medicine.");
-      return;
-    }
-    treat(
-      p,
-      w.crew.find((c) => c.name === b.id)!,
-    );
+    assign(w, p, "Treat", b);
     return;
   }
-  if (!near(p, b) && !["tree", "pier"].includes(b.kind) && !b.load) {
-    if (woodCost[b.id] && !w.flags[b.id]) {
-      useItem(w, p, b);
-      return;
-    }
-    start(p, b, b.id, "Walk", 0);
+  if (b.kind === "npc") {
+    start(w, p, b, b.id, "Walk", 0);
     return;
   }
   useItem(w, p, b);
 }
 export function moveTo(w: World, point: Point) {
   const p = actor(w);
-  assign(p, "Idle");
+  assign(w, p, "Idle");
   start(
+    w,
     p,
     point,
     "point:walk",
     "Walk",
     0,
-    passable(point.x, point.y) ? 0 : 1.45,
+    passable(point.x, point.y, w) ? 0 : 1.45,
   );
 }
 export function cancel(w: World) {
   const p = actor(w);
-  drop(w, p);
-  assign(p, "Idle");
+
+  assign(w, p, "Idle");
 }

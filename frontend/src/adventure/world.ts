@@ -20,35 +20,34 @@ import { minutesPerSecond } from "./clock";
 const roster = [
   ["Marcus", "Engineer", "Cautious", 32, 30],
   ["Elena", "Doctor", "Selfless", 27, 31],
-  ["Victor", "Hunter", "Fearless", 29, 33],
-  ["Sofia", "Scout", "Curious", 35, 33],
-  ["Noah", "Porter", "Dependable", 28, 31],
+  ["Victor", "Gatherer", "Fearless", 29, 33],
+  ["Sofia", "Scout/Hunter", "Curious", 35, 33],
+  ["Noah", "Builder/Porter", "Dependable", 28, 31],
 ] as const;
 export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
-  const crew: Person[] = roster.map(([name, role, trait, x, y], i) => ({
+  const crew: Person[] = roster.map(([name, role, trait, x, y]) => ({
     name,
     role,
     trait,
     x,
     y,
-    health: i === 4 ? 49 : 96,
+    health: 96,
     hunger: 12,
     warmth: 82,
     fatigue: 8,
     morale: 78,
-    rank: 0,
     path: [],
     face: 0,
     moving: false,
-    task: i === 0 ? "Idle" : "Auto",
-    priority: false,
+    task: "Idle",
+    pistol: true,
+    rest: 0,
     target: "",
     action: "Idle",
     progress: 0,
     duration: 0,
-    think: i * 0.3,
+    tookBreak: false,
     cool: 0,
-    tools: false,
     hidden: false,
   }));
   const w: World = {
@@ -69,16 +68,19 @@ export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
     score: 0,
     decision: "",
     log: [],
-    ammo: mode === "Extreme" ? 4 : 8,
-    heat: true,
+    ammo: 0,
+    heat: false,
     meal: -1,
     wave: 0,
-    stock:
-      mode === "Easy"
-        ? { wood: 60, food: 65, fuel: 38, medicine: 16 }
-        : mode === "Extreme"
-          ? { wood: 23, food: 26, fuel: 14, medicine: 5 }
-          : { wood: 40, food: 45, fuel: 25, medicine: 10 },
+    stock: {
+      wood: 0,
+      food: 0,
+      fuel: 0,
+      medicine: 0,
+      iron: 0,
+      parts: 0,
+      arrows: 0,
+    },
   };
   for (let y = 20; y <= 42; y++)
     for (let x = 18; x <= 45; x++)
@@ -118,7 +120,7 @@ export function tick(
     const group = w.crew.filter(
       (c) => c.health > 0 && Math.hypot(c.x - fire.x, c.y - fire.y) < 4,
     );
-    if (group.length > 1) {
+    if (w.heat && group.length > 1) {
       const lines = [
         "If that relay still has power, I can bring it back.",
         "Hold out your hands. Let me check those fingers.",
@@ -143,8 +145,8 @@ export function tick(
   const stride = Math.floor(old / 2) !== Math.floor(w.minute / 2);
   for (const p of w.crew) {
     if (!p.health) continue;
+    p.cool = Math.max(0, p.cool - dt);
     if (p !== actor(w) || !direct(w, keys, dt)) worker(w, p, dt, fx);
-    else p.cool = Math.max(0, p.cool - dt);
     needs(w, p, dt);
     if (stride) {
       reveal(w, p);

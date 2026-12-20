@@ -22,8 +22,9 @@ frontend:
 test:
 	$(PY) -m pytest backend/tests -q
 	cd frontend && npm run build
+	cd frontend && node adventure-test.mjs
 smoke:
-	cd frontend && node smoke.mjs
+	cd frontend && node adventure-smoke.mjs
 stop:
 	$(COMPOSE) down
 dev: infra

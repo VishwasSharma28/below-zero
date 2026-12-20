@@ -11,6 +11,8 @@ import {
   Heart,
   House,
   Logs,
+  Pickaxe,
+  Cog,
   Map as MapIcon,
   MountainSnow,
   Pause,
@@ -26,14 +28,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import {
-  actor,
-  difficulty,
-  tasks,
-  type Mode,
-  type Person,
-  dist,
-} from "./types";
+import { actor, difficulty, type Mode, type Person, dist } from "./types";
 import {
   world as w,
   open,
@@ -54,7 +49,7 @@ import {
   command,
   destination,
 } from "./session";
-import { load } from "./persistence";
+import { load, slot, chooseSlot } from "./persistence";
 import { View, drawMap } from "./render";
 import { sprite } from "./sprites";
 import { nearby } from "./controller";
@@ -62,7 +57,7 @@ import { area, landmark, H, W } from "./geography";
 import { time, phase } from "./clock";
 import { temperature, weather } from "./weather";
 import { help, people } from "./npcs";
-import { woodCost } from "./resources";
+import { jobs, blocked, costText, allowed, timer } from "./jobs";
 import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/600.css";
@@ -97,7 +92,8 @@ function AudioButton() {
 function Start() {
   const [mode, choose] = useState<Mode>("Normal");
   const levels = Object.keys(difficulty) as Mode[];
-  const [old] = useState(() => load());
+  const [slots, setSlots] = useState(() => [1, 2, 3].map((n) => load(n)));
+  const old = slots[slot - 1];
   const cycle = (n: number) =>
     choose(levels[(levels.indexOf(mode) + n + 3) % 3]);
   return (
@@ -122,6 +118,29 @@ function Start() {
           mountains.
         </p>
         <div className="startbuttons">
+          <select
+            aria-label="Save slot"
+            style={{ background: "#142438", padding: 8, width: "100%" }}
+            value={slot}
+            disabled={current().loading}
+            onChange={(e) => {
+              chooseSlot(Number(e.target.value));
+              setSlots([1, 2, 3].map((n) => load(n)));
+              redraw();
+            }}
+          >
+            {[1, 2, 3].map((n) => (
+              <option value={n} key={n}>
+                Slot {n}
+                {slots[n - 1]
+                  ? " · " +
+                    slots[n - 1]?.difficulty +
+                    " · Day " +
+                    slots[n - 1]?.day
+                  : " · Empty"}
+              </option>
+            ))}
+          </select>
           {old && (
             <button
               className="primary"
@@ -158,7 +177,7 @@ function Start() {
       </main>
       <footer>
         <span>78°13′ N &nbsp; 15°38′ E</span>
-        <a href="?classic">Classic campaign ↗</a>
+        <span>OUTPOST 07</span>
       </footer>
       {current().panel === "replace" && (
         <Modal title="Replace save?">
@@ -218,7 +237,8 @@ function HUD() {
               Day {w.day} / 7 &nbsp; {time(w)}
             </strong>
             <small>
-              {phase(w)} · {temperature(w)}°C · {weather(w)}
+              {phase(w)} · {temperature(w)}°C · {weather(w)} ·{" "}
+              {w.heat ? "Fire lit" : "No heat"}
             </small>
           </div>
         </div>
@@ -228,6 +248,8 @@ function HUD() {
               ["food", Wheat],
               ["wood", Logs],
               ["fuel", Flame],
+              ["iron", Pickaxe],
+              ["parts", Cog],
               ["medicine", Cross],
             ] as const
           ).map(([k, Icon]) => (
@@ -289,7 +311,7 @@ function HUD() {
           <div className="roster">
             {w.crew.map((c, i) => (
               <button
-                title={c.name + " · " + c.action}
+                title={c.name + " · " + timer(c)}
                 aria-label={c.name}
                 className={i === w.selected ? "chosen" : ""}
                 key={c.name}
@@ -314,10 +336,8 @@ function HUD() {
                   ? "In cover"
                   : p.cargo
                     ? "Carrying " + p.cargo.qty + " " + p.cargo.kind
-                    : p.moving
-                      ? "Walking · " + p.action
-                      : p.action}{" "}
-                · {p.task}
+                    : timer(p)}
+                {!!w.boost && " · 2× damage " + Math.ceil(w.boost) + "m"}
               </small>
               <Stats p={p} />
             </div>
@@ -330,17 +350,20 @@ function HUD() {
           {p.progress > 0 && p.duration > 0 && (
             <progress max={p.duration} value={p.progress} />
           )}
-          <button className="slab" onClick={() => action()}>
+          <button
+            className="slab"
+            disabled={!!p.cargo && !threat}
+            onClick={() => action()}
+          >
             <kbd>{threat ? "F" : "E"}</kbd>
             {threat
-              ? "Defend · " + w.ammo + " flares"
+              ? "Defend · " + w.ammo + " rounds"
               : p.cargo
-                ? "Deliver to storage"
+                ? "Delivering to camp"
                 : b
-                  ? (b.kind === "tree" ? "Chop pine" : b.label) +
-                    (woodCost[b.id] && !w.flags[b.id]
-                      ? " · " + woodCost[b.id] + " wood"
-                      : "")
+                  ? b.kind === "tree"
+                    ? "Chop pine"
+                    : b.label
                   : "Interact"}
           </button>
         </div>
@@ -410,20 +433,6 @@ function Chart() {
     </Modal>
   );
 }
-const jobs: Record<string, string> = {
-  Auto: "Work by specialty",
-  Repair: "Restore buildings",
-  Treat: "Reach the injured",
-  Chop: "Fell a nearby pine",
-  Forage: "Find food or fish",
-  Explore: "Trace the lost signal",
-  Haul: "Deliver loose supplies",
-  Rest: "Sleep in the bunks",
-  Watch: "Guard the tower",
-  Guard: "Defend the gate",
-  "Warm up": "Join the fire",
-  Idle: "Cancel & drop cargo",
-};
 function Panel() {
   const panel = current().panel,
     p = actor(w);
@@ -464,10 +473,13 @@ function Panel() {
                 {s.name} · {s.role}
               </strong>
               <small>
-                {s.trait} · {s.health ? s.action : "Lost"} · Morale{" "}
+                {s.trait} · {s.health ? timer(s) : "Lost"} · Morale{" "}
                 {Math.round(s.morale)}
               </small>
               <Stats p={s} />
+              {s.duration > 0 && (
+                <progress max={s.duration} value={s.progress} />
+              )}
             </div>
             <ChevronRight />
           </button>
@@ -479,34 +491,64 @@ function Panel() {
       <Modal title={p.name + " · Orders"}>
         <Stats p={p} />
         <p>
-          {p.trait} {p.role.toLowerCase()} · Experience {p.rank}/10 · {p.action}
+          {p.trait} {p.role.toLowerCase()} · {timer(p)} · Pistol{" "}
+          {p.gun ? " · Rifle" : ""}
+          {p.bow ? " · Bow" : ""}
+          {p.armour ? " · Armour" : ""} · {w.ammo} rounds · {w.stock.arrows}{" "}
+          arrows
         </p>
-        <div className="tasks">
-          {tasks.map((job) => (
-            <button
-              key={job}
-              className={job === p.task ? "selected" : ""}
-              onClick={() => command(p, job)}
+        {p.name === "Marcus" && (
+          <label>
+            Craft gear for{" "}
+            <select
+              style={{ background: "#142438" }}
+              value={p.recipient ?? 0}
+              disabled={["Rifle", "Armour", "Bow"].includes(p.task)}
+              onChange={(e) => {
+                p.recipient = Number(e.target.value);
+                redraw();
+              }}
             >
-              <strong>{job}</strong>
-              <small>{jobs[job]}</small>
-            </button>
-          ))}
+              {w.crew.map((c, i) => (
+                <option key={i} value={i} disabled={!c.health}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p>{w.log[0]}</p>
+        <small>
+          {Object.entries(w.stock)
+            .map(([k, v]) => v + " " + k)
+            .join(" · ")}
+        </small>
+        <div className="tasks">
+          {Object.keys(jobs)
+            .filter((n) => allowed(p, n))
+            .map((n) => {
+              const j = jobs[n],
+                reason = blocked(w, p, n);
+              return (
+                <button
+                  key={n}
+                  disabled={!!reason}
+                  className={n === p.task ? "selected" : ""}
+                  onClick={() => command(p, n)}
+                >
+                  <strong>
+                    {n} {j.minutes ? j.minutes + "m" : ""}
+                  </strong>
+                  <small>
+                    {j.effect} {costText(n)} {reason && " · " + reason}
+                  </small>
+                </button>
+              );
+            })}
         </div>
-        <label>
-          <input
-            type="checkbox"
-            checked={p.priority}
-            onChange={() => {
-              p.priority = !p.priority;
-              redraw();
-            }}
-          />{" "}
-          High priority · Work through evening and storms
-        </label>
         <p>
-          Orders continue after switching. Walking takes manual control. Workers
-          rest at high fatigue.
+          One order at a time. Materials are consumed on completion. Walking
+          cancels work. Sleep must be assigned.
         </p>
       </Modal>
     );
@@ -518,7 +560,20 @@ function Panel() {
         </h3>
         <p>{w.story}</p>
         <p>
-          {["cabin", "heater", "generator", "gate", "bunks", "tower"]
+          {[
+            "fire",
+            "cabin",
+            "workshop",
+            "clinic",
+            "storage",
+            "watch",
+            "turret",
+            "heater",
+            "generator",
+            "gate",
+            "bunks",
+            "tower",
+          ]
             .map((id) => (w.flags[id] ? "✓ " : "○ ") + landmark(id).label)
             .join(" · ")}
         </p>
@@ -539,19 +594,17 @@ function Panel() {
           stranger. Use + and − to zoom.
         </p>
         <p>
-          1–5 switch survivors. Tab shows everyone. T assigns work. Start Marcus
-          on Repair to restore the cabin and heater. Victor cuts trees. Noah
-          carries the logs to storage. Try Forage at the lake if food runs low.
+          1–5 switch survivors. Tab shows everyone. T assigns work. Select Noah
+          (5) for Logs then Campfire. Send Victor (3) to Chop twice, Sofia (4)
+          to Hunt. Build Bunks then Cabin. Mine iron for a Workshop. Marcus
+          crafts gear and ammunition. Elena treats injuries with medicine.
         </p>
         <p>
-          Health, energy and warmth should stay high. Hunger should stay low.
-          Meals and firewood are drawn from storage automatically. Rest restores
-          energy. Assign Watch before nightfall.
-        </p>
-        <p>
-          F defends with flares, then tools at close range. H hides beside a
-          building. Follow the boot prints north. J opens your journal. P
-          pauses, Esc saves and opens the menu.
+          Meals and firewood are consumed automatically. Assign Sleep
+          individually around 22:00. Bedrolls give poor rest. Press F to defend.
+          Empty pistols leave only close combat. H hides beside a building.
+          Follow the boot prints north. J opens your journal. P pauses, Esc
+          saves and opens the menu.
         </p>
       </Modal>
     );
@@ -583,8 +636,8 @@ function Panel() {
           Where do we look for you?”
         </p>
         <p>
-          Hold a repaired main cabin with the fire lit. Or inspect the relay and
-          Signal House, bring one survivor to Northhaven and save a ration per
+          Hold the main cabin with the fire lit. Or inspect the relay and Signal
+          House, bring one survivor to Northhaven and save a ration per
           survivor. Ren can supply the route.
         </p>
         {["Stay", "North"].map((d) => (
@@ -595,7 +648,7 @@ function Panel() {
               w.decision = d;
               w.story =
                 d === "Stay"
-                  ? "Hold the repaired cabin and keep the fire burning."
+                  ? "Hold the cabin and keep the fire burning."
                   : "Reach Northhaven with the relay route and a ration each.";
               save();
               open("");

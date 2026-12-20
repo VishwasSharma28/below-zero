@@ -1,3 +1,4 @@
+import { sites } from "./jobs";
 import { type World, type Point, actor, dist, type Person } from "./types";
 import { base, W, H, area, hash, index } from "./geography";
 import { weather } from "./weather";
@@ -41,14 +42,14 @@ function mood(p: Person): Mood {
   if (!p.health) return "sleep";
   if (p.cargo) return "carry";
   if (p.moving) return "walk";
-  if (p.path.length) return "idle";
+  if (p.path.length || p.rest) return "idle";
   if (p.action === "Treat") return "heal";
   if (["Repair", "Chop", "Assist", "Fish"].includes(p.action) || p.cool > 0.42)
     return "tool";
   if (p.action === "Sleep") return "sleep";
   if (p.action === "Warm up") return "sit";
   if (["Inspect", "Get tools", "Collect"].includes(p.action)) return "pick";
-  return "idle";
+  return p.progress ? "tool" : "idle";
 }
 type Track = Point & { born: number; animal: boolean };
 export class View {
@@ -132,6 +133,13 @@ export class View {
       ...w.items,
       ...guests(w),
     ]) {
+      if (
+        !menu &&
+        ((b.kind === "fence" && !w.flags.gate) ||
+          (b.kind === "lamp" && !w.flags.generator) ||
+          (b.id === "goat" && w.flags["hunt" + w.day]))
+      )
+        continue;
       if (!within(b) || b.gone || (b.load && base.includes(b))) continue;
       const x = Math.round(b.x * T),
         y = Math.round(b.y * T),
@@ -150,7 +158,37 @@ export class View {
         paint: () => {
           c.save();
           c.translate(x, y);
-          if (b.kind === "npc") {
+          if (b.fellAt !== undefined) {
+            const fall = Math.max(
+              0,
+              1 - ((w.day - 1) * 1440 + w.minute - b.fellAt) / 9,
+            );
+            c.translate(
+              Math.round((35 - b.x) * T * fall),
+              -Math.round(16 * fall * fall),
+            );
+          }
+          if (sites.has(b.id) && !on) {
+            if (b.kind === "house") {
+              for (const dx of [-26, 24])
+                for (const dy of [-25, 5]) {
+                  box(c, dx, dy, 3, 6, "#705547");
+                  box(c, dx, dy, 3, 2, "#ffce77");
+                }
+              for (let dx = -25; dx < 25; dx += 6)
+                box(c, dx, 8, 3, 1, "#6285a5");
+            }
+            oval(c, 0, 0, 9, 3, "#61779066");
+            box(c, -2, -12, 3, 13, "#715047");
+            box(c, -6, -13, 12, 8, "#35465e");
+            label(
+              c,
+              w.flags.broken && b.id === "generator" ? "!" : "+",
+              0,
+              -6,
+              gold,
+            );
+          } else if (b.kind === "npc") {
             oval(c, 0, 0, 7, 3, "#44658777");
             sprite(
               c,
@@ -173,9 +211,7 @@ export class View {
               c.translate(Math.round(Math.sin(t * 21) * 2), 0);
             scenery(
               c,
-              menu && b.kind === "house"
-                ? { ...w, flags: { [b.id]: true } }
-                : w,
+              menu ? { ...w, heat: true, flags: { [b.id]: true } } : w,
               b,
               t,
             );
@@ -201,9 +237,22 @@ export class View {
             c.save();
             c.translate(x, y);
             oval(c, 0, 0, 13, 4, "#36597977");
+            if (b.boar) c.filter = "sepia(1)";
             predator(c, b.bear, b.face === 1, Math.floor(t * 6));
+            c.filter = "none";
+            const full = b.bear ? 285 : b.boar ? 92 : 86;
+            if (b.hp < full) {
+              box(c, -11, 3, 22, 3, ink);
+              box(c, -10, 4, Math.ceil((20 * b.hp) / full), 1, "#ff7755");
+            }
             if (b.state === "hunt")
-              label(c, b.bear ? "BEAR" : "WOLF", 0, -35, "#ffa780");
+              label(
+                c,
+                b.bear ? "BEAR" : b.boar ? "BOAR" : "WOLF",
+                0,
+                -35,
+                "#ffa780",
+              );
             c.restore();
           },
         });
@@ -233,12 +282,11 @@ export class View {
             y,
           );
           c.globalAlpha = 1;
-          if (
-            s.progress &&
-            ["Chop", "Repair", "Treat", "Assist", "Fish", "Inspect"].includes(
-              s.action,
-            )
-          ) {
+          if (s.cool > 0.6) {
+            box(c, x + 11, y - 21, 7, 2, gold);
+            box(c, x + 13, y - 24, 2, 8, gold);
+          }
+          if (s.progress && s.duration) {
             box(c, x - 10, y - 30, 21, 4, ink);
             box(
               c,
@@ -345,7 +393,8 @@ export function drawMap(c: Pen, w: World) {
       const x = 5 * b.x,
         y = 5 * b.y;
       if (b.kind === "tree" || b.kind === "pine") box(c, x, y, 4, 4, "#2c6a60");
-      if (b.kind === "house") box(c, x - 4, y - 4, 11, 9, "#854a31");
+      if (b.kind === "house" && (!sites.has(b.id) || w.flags[b.id]))
+        box(c, x - 4, y - 4, 11, 9, "#854a31");
       if (b.kind === "npc") label(c, b.label, x, y - 5, gold);
     }
   for (const [id, text] of [

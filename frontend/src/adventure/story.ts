@@ -1,9 +1,9 @@
 import { type World, log, rng } from "./types";
 export const dispatch = [
-  "We found shelter. Get the heater running and follow the boot prints north.",
-  "The generator has seized. Marcus needs tools from the workshop.",
+  "Press T to assign work. Noah needs Logs then Campfire. Have Victor Chop and Sofia Hunt. Build bunks before night.",
+  "Build a workshop. Mine iron to make parts and ammunition.",
   "Sofia spotted boot prints under the pass. Follow the survey trail.",
-  "A pack is closing in. Repair the palisade and post a watch.",
+  "A pack is closing in. Build the palisade and post a watch.",
   "“Northhaven calling… the evacuees crossed the lake.” Check the radio tower.",
   "A white wall is coming. Keep the stove lit. Watch for the bear.",
   "Last transmission. Choose between holding the outpost and heading north.",
@@ -22,7 +22,11 @@ export function dawn(w: World) {
   const roll = rng(w);
   w.flags["snow" + w.day] = roll < 0.64;
   w.flags["cold" + w.day] = roll < 0.25;
-  if (w.day === 2) w.flags.generator = false;
+  if (w.day === 4 && w.flags.generator) {
+    w.flags.generator = false;
+    w.flags.broken = true;
+    log(w, "Generator seized. Marcus can repair it with iron.");
+  }
   w.story = dispatch[w.day - 1];
   log(w, "Day " + w.day + " · " + w.story);
 }

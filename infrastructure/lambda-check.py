@@ -102,6 +102,8 @@ try:
                 "rations": 2,
                 "jobs": {s["id"]: s["skill"] for s in game["survivors"] if s["alive"]},
             }
+            if day == 1:
+                plan["jobs"]["elena"] = "Hunt"
             submitted = request(path + "/action", plan)
             game = request(
                 path + "/next-day", {"day": day, "version": submitted["version"]}

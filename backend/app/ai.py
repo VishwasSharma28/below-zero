@@ -4,7 +4,7 @@ import os
 from pydantic import TypeAdapter
 
 from . import aws
-from .engine import living, validate
+from .engine import FIELD, living, validate
 from .models import Reaction
 
 VOICE = {
@@ -25,6 +25,10 @@ VOICE = {
 }
 
 
+def unsafe_field(s):
+    return s.trust < 35 or s.health < 45 or s.warmth < 35 or s.hunger >= 70
+
+
 def simulated(g):
     p = g.pending
     jobs = p.jobs.copy()
@@ -37,12 +41,12 @@ def simulated(g):
             jobs[s.id] = "Rest"
             reason = "Exhausted"
             line = "I can barely stand. I need sleep."
-        elif (
-            g.weather == "Blizzard"
-            and s.id in ("marcus", "noah")
-            and job in ("Hunt", "Explore", "Gather")
-        ):
-            jobs[s.id] = "Repair"
+        elif job in FIELD and unsafe_field(s):
+            jobs[s.id] = "Rest"
+            reason = "Unsafe field assignment"
+            line = "I won't risk another trip until we're in better shape."
+        elif g.weather == "Blizzard" and s.id in ("marcus", "noah") and job in FIELD:
+            jobs[s.id] = "Rest" if "Repair" in jobs.values() else "Repair"
             try:
                 validate(g, p, jobs)
             except ValueError:
@@ -111,6 +115,23 @@ def parse(g, raw):
         for r in rows
     ):
         raise ValueError("Inconsistent decisions")
+    # Check alternative jobs too, including changes away from a safe Rest order.
+    for member in living(g):
+        job = jobs[member.id]
+        if (member.fatigue >= 80 and job != "Rest") or (
+            job in FIELD
+            and (
+                unsafe_field(member)
+                or (member.id in ("marcus", "noah") and g.weather == "Blizzard")
+            )
+        ):
+            raise ValueError("Unsafe alternative")
+    for reaction in simulated(g):
+        if (
+            reaction.decision == "refuse"
+            and jobs[reaction.character_id] != reaction.proposed_action
+        ):
+            raise ValueError("Unsafe assignment")
     return rows
 
 
@@ -122,6 +143,13 @@ def decide(g):
  Each entry has character_id, decision (accept or refuse), reason, dialogue (short first person), proposed_action (Repair costs 3 wood, Treat costs 1 medicine, Hunt, Gather, Explore or Rest). Accept keeps assignment, refuse changes it. Respect total budget after heating. """ + g.model_copy(
             update={"history": g.history[-2:]}
         ).model_dump_json()
+        limits = {
+            r.character_id: r.proposed_action
+            for r in simulated(g)
+            if r.decision == "refuse"
+        }
+        if limits:
+            prompt += f" Mandatory refusals with required replacement jobs: {limits}"
         response = aws.client("bedrock-runtime").converse(
             modelId=model,
             messages=[{"role": "user", "content": [{"text": prompt}]}],

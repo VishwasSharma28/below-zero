@@ -11,18 +11,6 @@ import {
 import { area, landmark, passable, ice, hash } from "./geography";
 import { temperature } from "./weather";
 import { night } from "./clock";
-export const woodCost: Record<string, number> = {
-  cabin: 4,
-  heater: 4,
-  generator: 5,
-  gate: 7,
-  bunks: 4,
-  tower: 6,
-  clinic: 4,
-  watch: 4,
-  storage: 4,
-  workshop: 4,
-};
 export function add(w: World, k: Supply, qty: number) {
   w.stock[k] = Math.min(999, w.stock[k] + qty);
 }
@@ -39,22 +27,46 @@ export function drop(w: World, p: Person) {
   p.cargo = undefined;
 }
 export function supplies(w: World) {
-  const hard = w.difficulty === "Extreme";
-  const cost = (w.flags.heater ? 1 : 2) + (temperature(w) < -35 ? 1 : 0);
-  w.heat = w.stock.wood >= cost;
-  if (w.heat) w.stock.wood -= cost;
-  if (w.stock.fuel > 0 && (hard || !w.flags.generator || w.meal % 2 === 0)) {
-    w.stock.fuel--;
-    if (!w.heat && w.flags.generator) w.heat = true;
+  if (w.flags.fire) {
+    const cost = (w.flags.heater ? 1 : 2) + (temperature(w) < -35 ? 1 : 0);
+    w.heat = w.stock.wood >= cost;
+    if (w.heat) w.stock.wood -= cost;
+    else log(w, "Fire out. Bring wood before the next four-hour check.");
   }
-  if (!w.heat) log(w, "The fire is out. Bring wood to storage.");
+  if (w.flags.generator && w.stock.fuel) w.stock.fuel--;
+  if (w.meal === 4)
+    log(w, "Nightfall · assign Sleep to each survivor or post Sofia on watch.");
+  if (w.meal === 0 || w.meal === 3) {
+    const x = 34 + Math.floor(rng(w) * 4);
+    w.items.push({
+      x,
+      y: 34,
+      id: "apple" + w.day + "-" + w.meal,
+      kind: "apple",
+      fellAt: (w.day - 1) * 1440 + w.minute,
+      label: "Fallen apples",
+      load: { kind: "food", qty: 6 },
+    });
+    log(w, "Apples fell east of camp. Victor can collect them.");
+    if (rng(w) < 0.3) {
+      w.items.push({
+        x: 24,
+        y: 33,
+        id: "boost" + w.items.length,
+        kind: "crate",
+        label: "Ranger cache",
+        load: { kind: "parts", qty: 2 },
+      });
+      log(w, "Ranger cache west of camp · parts and 3 hours of double damage.");
+    }
+  }
   if (w.meal % 2 === 0) {
     for (const c of [...w.crew].sort((a, b) => b.hunger - a.hunger)) {
       if (c.health <= 0 || c.hunger < (w.rations === "Lean" ? 45 : 16))
         continue;
       if (w.stock.food) {
         w.stock.food--;
-        c.hunger = clamp(c.hunger - (hard ? 27 : 25));
+        c.hunger = clamp(c.hunger - 30);
       } else c.morale = clamp(c.morale - 8);
     }
     if (w.rations === "Extra") {
@@ -131,16 +143,16 @@ export function needs(w: World, p: Person, dt: number) {
             ? 4
             : asleep
               ? 1.5
-              : 0.32 + (powered ? 0.4 : 0) - chilling * 0.4
+              : 0.67 + (powered ? 0.4 : 0) - chilling * 0.4
           : -chilling * 0.81),
   );
-  p.hunger = clamp(p.hunger + dt * mode.rate * (0.23 + exert * 0.16));
+  p.hunger = clamp(p.hunger + dt * mode.rate * (0.22 + exert * 0.12));
   p.fatigue = clamp(
     p.fatigue +
       dt *
         (asleep
-          ? -(w.flags.bunks ? 3.1 : 2.2) * mode.recovery
-          : byFire && !p.moving && p.action === "Warm up"
+          ? -(p.target === "bunks" ? 2.2 : 0.42) * mode.recovery
+          : byFire && w.heat && !p.moving && p.action === "Warm up"
             ? -0.85
             : exert * mode.rate * 0.59),
   );

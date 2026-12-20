@@ -39,7 +39,6 @@ const output = await build({
 });
 const {
   create,
-  tasks,
   tick,
   select,
   moveTo,
@@ -77,151 +76,195 @@ for (let i = 0; i < 5; i++) {
 }
 select(w, 0);
 const [marcus, elena, victor, sofia, noah] = w.crew;
-assign(marcus, "Repair");
-select(w, 3);
-const initial = w.seen.length;
-const activities = new Set();
-let cargo = false,
-  delivered = false;
-for (let i = 0; i < 30 * 85; i++) {
-  const before = w.crew.map((p) => ({ x: p.x, y: p.y }));
-  tick(w, 1 / 30, idle);
-  w.crew.forEach((p, j) => {
-    assert(dist(before[j], p) < 0.2, "No teleport");
-    assert(passable(p.x, p.y), p.name + " entered an obstacle");
-    if (p.progress) activities.add(p.name + p.action);
-  });
-  if (noah.cargo) cargo = true;
-  else if (cargo && noah.rank > 0 && dist(noah, landmark("storage")) < 2)
-    delivered = true;
-}
-assert(w.flags.generator && w.flags.heater && w.flags.cabin);
-assert(activities.has("MarcusGet tools") && activities.has("MarcusRepair"));
-assert(activities.has("ElenaTreat") && noah.health > 49);
-assert(activities.has("VictorChop") && w.items.some((b) => b.kind === "logs"));
-assert(activities.has("SofiaInspect") && w.seen.length > initial);
-assert(cargo && delivered);
-console.log(
-  "Passed routes, five survivors, tools, treatment, chopping, exploration and deliveries",
-);
-const recovered = JSON.parse(JSON.stringify(w));
-run(w, 10);
-run(recovered, 10);
+assert(Object.values(w.stock).every((n) => n === 0) && !w.heat && !w.ammo);
+assert(w.crew.every((c) => c.pistol && c.task === "Idle"));
+assert(!assign(w, elena, "Chop"));
+assert(!assign(w, noah, "Cabin"));
+assert(!assign(w, marcus, "Rounds"));
+assert(assign(w, victor, "Chop"));
+assert(assign(w, noah, "Logs"));
+assert(assign(w, sofia, "Hunt"));
+run(w, 2);
+const copy = JSON.parse(JSON.stringify(w));
+run(w, 26);
+run(copy, 26);
 assert.deepEqual(
   JSON.parse(JSON.stringify(w)),
-  JSON.parse(JSON.stringify(recovered)),
+  JSON.parse(JSON.stringify(copy)),
 );
-const village = create("Normal", 1);
-const p = village.crew[0];
-moveTo(village, landmark("ivan"));
-run(village, 14);
-assert(dist(p, landmark("ivan")) <= 1.45);
-assert.equal(
-  interact(village, quiet, nearby(village, landmark("ivan"))),
-  "ivan",
+assert.equal(w.stock.food, 22);
+assert.equal(w.stock.wood, 27);
+assert(assign(w, noah, "Campfire"));
+run(w, 6);
+assert(w.flags.fire && w.heat);
+const before = { x: noah.x, y: noah.y };
+select(w, 4);
+select(w, 2);
+run(w, 10);
+assert.equal(dist(before, noah), 0);
+assert.equal(noah.task, "Idle");
+console.log(
+  "Zero resources, role locks, travel, delivery, idle and resume passed",
 );
-const food = village.stock.food;
-help(village, "ivan");
-help(village, "ivan");
-assert.equal(village.stock.food, food - 3);
-run(village, 5);
-assert(dist(guests(village)[0], landmark("ivan")) > 1);
-console.log("Passed deterministic checkpoint replay, NPC trade and movement");
-for (const mode of ["Easy", "Normal", "Extreme"]) {
-  const game = create(mode, 1);
-  assign(game.crew[0], "Repair");
-  let wolf = false,
-    bear = false;
-  for (let i = 0; i < 39000 && !game.ending; i++) {
-    if (game.day === 7 && !game.decision) {
-      const m = game.minute;
-      tick(game, 1 / 30, idle);
-      assert.equal(game.minute, m);
-      game.decision = "Stay";
-    }
-    tick(game, 1 / 30, idle);
-    if (game.beasts.some((b) => b.bear)) bear = true;
-    if (game.beasts.some((b) => !b.bear)) wolf = true;
-  }
-  assert(game.ending);
-  if (mode !== "Extreme") {
-    assert.equal(game.day, 7);
-    assert(wolf && bear);
-    assert.equal(game.ending, "Shelter until dawn");
-  }
-  console.log(mode, game.day, game.ending, game.score);
-}
-
-function campaign(mode, repair, extra, north, seed = 1, policy = "") {
+function campaign(mode, seed, plan) {
   const game = create(mode, seed);
-  if (repair) assign(game.crew[0], "Repair");
-  if (extra) game.rations = "Extra";
-  let sent = false;
-  let lastDay = 0,
-    random = seed;
+  const [m, e, v, s, n] = game.crew;
+  let day = 0,
+    slept = false,
+    sent = false;
+  const order = (p, j) => {
+    if (p.health && p.task === "Idle") assign(game, p, j);
+  };
   for (let i = 0; i < 39000 && !game.ending; i++) {
-    if (game.day !== lastDay) {
-      lastDay = game.day;
-      for (const person of game.crew) {
-        if (policy === "Random") {
-          random = (Math.imul(1664525, random) + 1013904223) >>> 0;
-          assign(person, tasks[Math.floor((random / 2 ** 32) * tasks.length)]);
-        }
-        if (policy === "Greedy")
-          assign(person, game.stock.food < game.stock.wood ? "Forage" : "Chop");
-      }
+    if (game.day === 7) game.decision = plan === "north" ? "North" : "Stay";
+    if (day !== game.day) {
+      day = game.day;
+      slept = false;
     }
-    if (game.day === 7) {
-      game.decision = north ? "North" : "Stay";
-      if (north && !sent && game.minute > 1160) {
-        select(game, 3);
-        moveTo(game, landmark("north"));
+    const f = game.flags,
+      r = game.stock;
+    if (i % 30 === 0 && plan !== "idle") {
+      if (game.minute >= 950 && !slept) {
+        for (const p of game.crew) if (p.health) assign(game, p, "Sleep");
+        slept = true;
+      }
+      if (!slept) {
+        if (!f["hunt" + day]) order(s, "Hunt");
+        else if (s.warmth < 55 || (f.north && dist(s, landmark("fire")) > 3))
+          order(s, "Warm up");
+        else if (!f.north && day < 6) order(s, "Explore");
+        if (!f.logs1 && day === 1) order(n, "Logs");
+        else if (!f.fire) order(n, "Campfire");
+        else if (!f.bunks) order(n, "Bunks");
+        else if (!f.cabin) order(n, "Cabin");
+        else if (!f.gate) order(n, "Palisade");
+        else if (!f.workshop) order(n, "Workshop");
+        else if (!f.clinic) order(n, "Clinic");
+        if (r.food < 16 && day > 1) order(v, "Fish");
+        else if (r.wood < 34) order(v, "Chop");
+        else if (r.iron < 10) order(v, "Mine");
+        else if (!r.medicine) order(v, "Supplies");
+        if (f.workshop && game.ammo < 25) order(m, "Rounds");
+        else if (f.workshop && !f.heater) order(m, "Heater");
+        if (game.crew.some((c) => c.health && c.health < 65)) order(e, "Treat");
+      }
+      if (plan === "north" && day === 7 && game.minute > 1170 && !sent) {
         sent = true;
+        select(game, s.health ? 3 : game.crew.findIndex((c) => c.health > 0));
+        moveTo(game, landmark("north"));
       }
     }
     tick(game, 1 / 30, idle);
   }
-  assert(game.ending);
+  console.log(
+    mode,
+    seed,
+    plan,
+    game.day,
+    game.ending,
+    game.crew.map((p) => Math.ceil(p.health)),
+    game.stock.wood,
+    game.stock.food,
+  );
   return game;
 }
-assert.equal(campaign("Easy", true, false, true).ending, "Across the divide");
-assert.equal(
-  campaign("Extreme", false, false, false).ending,
-  "The last fire went dark",
-);
-const survivors = (g) => g.crew.filter((p) => p.health > 0).length;
-const normalMeal = campaign("Extreme", true, false, false);
-const extraMeal = campaign("Extreme", true, true, false);
-assert.equal(extraMeal.ending, "Shelter until dawn");
-assert.equal(survivors(extraMeal), 5);
-assert(survivors(normalMeal) < survivors(extraMeal));
-console.log("Passed Northhaven crossing, collapse and Extreme ration strategy");
-if (process.argv.includes("--balance")) {
-  for (const mode of ["Normal", "Extreme"]) {
-    for (const policy of [
-      "Idle",
-      "Random",
-      "Greedy",
-      "Repair",
-      "Repair + seconds",
-    ]) {
-      const games = Array.from({ length: 6 }, (_, i) =>
-        campaign(
-          mode,
-          policy.startsWith("Repair"),
-          policy === "Repair + seconds",
-          false,
-          i + 1,
-          policy,
-        ),
-      );
-      console.log(
-        mode,
-        policy,
-        games.filter((g) => g.ending === "Shelter until dawn").length,
-        "wins, survivors:",
-        games.map(survivors),
-      );
-    }
+for (const mode of ["Easy", "Normal", "Extreme"]) {
+  for (let i = 1; i <= (process.argv.includes("--balance") ? 6 : 1); i++) {
+    assert.equal(campaign(mode, i, "idle").ending, "The last fire went dark");
+    assert.equal(campaign(mode, i, "stay").ending, "Shelter until dawn");
+    assert.equal(campaign(mode, i, "north").ending, "Across the divide");
   }
 }
+
+const workshop = create("Normal", 12);
+Object.assign(workshop.flags, {
+  workshop: true,
+  clinic: true,
+  cabin: true,
+  fire: true,
+  gate: true,
+  bunks: true,
+});
+Object.assign(workshop.stock, {
+  wood: 90,
+  iron: 40,
+  medicine: 4,
+  food: 50,
+  fuel: 10,
+});
+const [engineer, doctor, gatherer, hunter, builder] = workshop.crew;
+engineer.recipient = 3;
+assert(!assign(workshop, engineer, "Rifle"));
+for (const job of [
+  "Parts",
+  "Rifle",
+  "Parts",
+  "Bow",
+  "Arrows",
+  "Armour",
+  "Rounds",
+  "Generator",
+  "Parts",
+  "Turret",
+]) {
+  assert(assign(workshop, engineer, job), job);
+  for (let i = 0; i < 1000 && engineer.task !== "Idle"; i++)
+    tick(workshop, 1 / 30, idle);
+  assert.equal(engineer.task, "Idle");
+}
+assert(hunter.armour && hunter.bow && hunter.gun && !engineer.gun);
+assert.equal(workshop.stock.arrows, 14);
+assert.equal(workshop.ammo, 16);
+assert(workshop.flags.generator && workshop.flags.turret);
+builder.health = 35;
+assert(assign(workshop, doctor, "Treat"));
+run(workshop, 12);
+assert.equal(builder.health, 70);
+assert.equal(workshop.stock.medicine, 3);
+gatherer.fatigue = 80;
+assert(assign(workshop, gatherer, "Mine"));
+run(workshop, 5);
+assert(gatherer.rest > 0);
+run(workshop, 22);
+assert.equal(gatherer.task, "Idle");
+const fight = create("Normal", 7);
+fight.ammo = 5;
+const enemy = {
+  x: 31,
+  y: 31,
+  bear: true,
+  hp: 1000,
+  home: { x: 31, y: 31 },
+  path: [],
+  moving: false,
+  face: 0,
+  state: "hunt",
+  cool: 1,
+  timer: 1,
+};
+fight.beasts.push(enemy);
+tick(fight, 1 / 30, idle);
+assert(fight.crew.every((p) => p.cool > 0));
+assert.equal(fight.ammo, 0);
+assert(
+  Math.abs(enemy.hp - (1000 - 36 * (1.65 + 1.15 + 1 + 0.9 + 0.7))) < 0.001,
+);
+const oldAmmo = workshop.ammo;
+workshop.beasts = [{ ...enemy, x: 35, y: 37 }];
+workshop.crew.forEach((c) => (c.hidden = true));
+tick(workshop, 1 / 30, idle);
+assert.equal(workshop.ammo, oldAmmo - 1);
+assert(workshop.turretCool > 0);
+const recovery = (beds) => {
+  const g = create("Normal", 10);
+  const c = g.crew[1];
+  c.fatigue = 85;
+  g.flags.bunks = beds;
+  assert(assign(g, c, "Sleep"));
+  run(g, 45);
+  return c.fatigue;
+};
+assert(recovery(false) > recovery(true) + 35);
+console.log(
+  "Passed crafting, equipment, treatment, break, joint defence, turret and sleep tests",
+);

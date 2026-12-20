@@ -215,6 +215,50 @@ function logs(c: Pen) {
 export function scenery(c: Pen, w: World, b: Item, t: number) {
   const on = !!w.flags[b.id],
     k = b.kind;
+  if (k === "orchard") {
+    frame(c, -3, -25, 7, 25, timber);
+    for (const x of [-13, 0, 12]) {
+      const y = -28 + Math.abs(x) * 0.52;
+      line(c, 0, -10, x, y, timber, 3);
+      oval(c, x, y, 10, 8, "#314e5b");
+      oval(c, x, y - 3, 10, 6, ice);
+      frame(c, x - 3, y + 3, 5, 5, "#d04b39");
+    }
+    return;
+  }
+  if (b.id === "iron") {
+    oval(c, 0, -5, 12, 7, ink);
+    oval(c, 0, -6, 11, 6, "#586978");
+    for (const x of [-6, 1, 5]) {
+      frame(c, x - 3, -12, 6, 8, "#a96b4b");
+      box(c, x - 2, -11, 3, 2, "#fac596");
+    }
+    return;
+  }
+  if (k === "goat") {
+    for (const x of [-8, -4, 4, 8]) frame(c, x, -9, 3, 9, "#735544");
+    oval(c, 0, -11, 11, 6, ink);
+    oval(c, 0, -12, 10, 5, ice);
+    frame(c, 6, -20, 9, 10, "#e2c8ac");
+    box(c, 12, -17, 2, 2, ink);
+    for (const x of [6, 10]) line(c, x, -20, x - 4, -26, ink, 2);
+    return;
+  }
+  if (k === "apple") {
+    for (const x of [-5, 2]) {
+      frame(c, x, -8, 7, 7, "#cf4234");
+      box(c, x + 1, -7, 2, 2, "#ffd079");
+      box(c, x + 3, -10, 4, 2, "#39683c");
+    }
+    return;
+  }
+  if (k === "turret") {
+    frame(c, -9, -7, 18, 8, "#465a73");
+    frame(c, -6, -16, 13, 11, "#667982");
+    frame(c, -15, -14, 12, 5, ink);
+    box(c, -3, -13, 3, 3, w.stock.fuel && w.ammo ? "#ffc851" : "#a53728");
+    return;
+  }
   if (k === "lamp") {
     frame(c, -2, -22, 5, 22, timber);
     box(c, -1, -18, 1, 12, plank);

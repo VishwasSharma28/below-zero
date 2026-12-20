@@ -114,6 +114,7 @@ def test_api(monkeypatch):
     for wrong in [{"rations": -1}, {"fuel": 7}, {"jobs": {}}, {"wood": 1.5}]:
         assert c.post(path + "/action", json=p | wrong).status_code == 422
     for d in range(1, 8):
+        p["jobs"]["elena"] = "Hunt" if d == 1 else "Treat"
         p.update(day=d, version=g["version"])
         submitted = c.post(path + "/action", json=p).json()
         assert c.get(path).json()["pending"] == p
@@ -187,3 +188,136 @@ def test_batched_proxy(monkeypatch):
     monkeypatch.setattr(aws, "client", lambda service: Proxy())
     assert ai.decide(g) == (ai.simulated(g), "Live proxy")
     assert len(calls) == 1
+
+
+def test_difficulty_and_old_saves(monkeypatch):
+    from app.models import Game
+
+    original = engine.create(24)
+    old = original.model_dump_json(exclude={"difficulty", "ending", "score"})
+    assert Game.model_validate_json(old) == original
+    client = TestClient(app)
+    monkeypatch.setattr(aws, "write", lambda game: game)
+    assert client.post("/api/game/create?difficulty=Impossible").status_code == 422
+    levels = [
+        client.post("/api/game/create", params={"seed": 24, "difficulty": level}).json()
+        for level in engine.RULES
+    ]
+    assert [g["difficulty"] for g in levels] == list(engine.RULES)
+    assert (
+        levels[0]["temperature"] > levels[1]["temperature"] > levels[2]["temperature"]
+    )
+    for g in levels:
+        assert Game.model_validate_json(json.dumps(g)).model_dump(mode="json") == g
+
+
+def test_forecast_budgets_and_replay():
+    from collections import Counter
+
+    for seed in range(30):
+        g = engine.create(seed)
+        days = []
+        for day in range(1, 8):
+            g.day = day
+            engine.dawn(g)
+            days.append(g.weather)
+            assert (g.event == "Blizzard") == (g.weather == "Blizzard")
+        assert Counter(days) == {
+            "Clear cold": 2,
+            "Snowfall": 2,
+            "Extreme cold": 2,
+            "Blizzard": 1,
+        }
+
+
+def test_refusal_replaces_job_and_spends_wood():
+    g = ready()
+    g.weather = g.event = "Blizzard"
+    g.temperature = -53
+    g.pending.jobs["marcus"] = "Hunt"
+    g.pending.jobs["noah"] = "Rest"
+    rested = g.model_copy(deep=True)
+    rested.pending.jobs["marcus"] = "Rest"
+    step(g)
+    step(rested)
+    row = g.history[-1].reactions[0]
+    assert (row.decision, row.proposed_action) == ("refuse", "Repair")
+    assert g.resources.wood == rested.resources.wood - 3
+    assert g.resources.food == rested.resources.food
+    assert g.survivors[0].trust == rested.survivors[0].trust - 10
+    assert g.survivors[0].warmth == rested.survivors[0].warmth + 12
+
+
+def test_exhaustion_is_binding_for_live_actions():
+    g = ready()
+    hunter = g.survivors[2]
+    hunter.fatigue = 88
+    g.pending.jobs[hunter.id] = "Rest"
+    rows = [r.model_dump() for r in ai.simulated(g)]
+    rows[2].update(decision="refuse", proposed_action="Hunt")
+    with pytest.raises(ValueError, match="Unsafe"):
+        ai.parse(g, json.dumps(rows))
+    g.pending.jobs[hunter.id] = "Hunt"
+    step(g)
+    assert hunter.fatigue == 45
+    assert g.history[-1].reactions[2].proposed_action == "Rest"
+
+
+def test_shift_cost_and_repair_cap():
+    fresh = ready()
+    fresh.event = "Survivor conflict"
+    fresh.weather = "Snowfall"
+    fresh.temperature = -35
+    tired = fresh.model_copy(deep=True)
+    tired.survivors[2].fatigue = 65
+    tired.pending.jobs["elena"] = "Repair"
+    step(fresh)
+    step(tired)
+    assert fresh.resources.food == tired.resources.food + 2
+    assert fresh.survivors[2].health > tired.survivors[2].health
+    assert fresh.survivors[0].warmth == tired.survivors[0].warmth
+
+
+@pytest.mark.parametrize(
+    "count,trust,ending",
+    [
+        (5, 75, "United we stand"),
+        (5, 40, "Walking wounded"),
+        (3, 75, "Empty seats"),
+        (1, 75, "Lone survivor"),
+        (5, 5, "Mutiny"),
+    ],
+)
+def test_endings(count, trust, ending):
+    g = ready()
+    g.day = g.pending.day = 7
+    g.event = "Supply cache"
+    g.temperature = -25
+    for s in g.survivors:
+        s.trust = trust
+    for s in g.survivors[count:]:
+        s.alive = False
+        s.health = 0
+        del g.pending.jobs[s.id]
+    step(g)
+    assert g.ending == ending
+    assert (g.status == "victory") == (ending != "Mutiny")
+    assert g.score > 0
+
+
+def test_balance_and_determinism():
+    from balance import play
+
+    for mode in engine.RULES:
+        smart = [play(i, mode, "strategic") for i in range(40)]
+        greedy = [play(i, mode, "greedy") for i in range(40)]
+        random = [play(i, mode, "random") for i in range(40)]
+        assert smart[0].model_dump(exclude={"game_id"}) == play(
+            0, mode, "strategic"
+        ).model_dump(exclude={"game_id"})
+        wins = sum(g.status == "victory" for g in smart)
+        assert wins >= 22 and wins > sum(g.status == "victory" for g in greedy)
+        assert sum(g.status == "victory" for g in random) < 10
+        if mode != "Casual":
+            assert sum(g.status == "victory" for g in greedy) < 16
+        assert sum(g.score for g in smart) > sum(g.score for g in greedy)

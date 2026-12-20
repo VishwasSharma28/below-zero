@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 Score = Annotated[int, Field(ge=0, le=100)]
 Day = Annotated[int, Field(ge=1, le=7)]
+Difficulty = Literal["Casual", "Survival", "Whiteout"]
 Job = Literal["Repair", "Treat", "Hunt", "Explore", "Gather", "Rest"]
 
 
@@ -74,6 +75,9 @@ class Report(Model):
 
 
 class Game(Model):
+    difficulty: Difficulty = "Survival"
+    score: int = Field(default=0, ge=0, le=3000)
+    ending: str = ""
     game_id: UUID = Field(default_factory=uuid4)
     seed: int = Field(ge=0, le=2147483647)
     day: Day = 1

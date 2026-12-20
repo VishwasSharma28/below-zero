@@ -1,6 +1,7 @@
 export type Point = { x: number; y: number };
 export type Mode = "Easy" | "Normal" | "Extreme";
-export type Supply = "wood" | "food" | "fuel" | "medicine";
+export type Supply =
+  "wood" | "food" | "fuel" | "medicine" | "iron" | "parts" | "arrows";
 export type Stock = Record<Supply, number>;
 export type Load = { kind: Supply; qty: number };
 export type Item = Point & {
@@ -9,23 +10,10 @@ export type Item = Point & {
   kind: string;
   load?: Load;
   gone?: boolean;
+  fellAt?: number;
   hp?: number;
 };
-export const tasks = [
-  "Auto",
-  "Repair",
-  "Treat",
-  "Chop",
-  "Forage",
-  "Explore",
-  "Haul",
-  "Rest",
-  "Watch",
-  "Warm up",
-  "Guard",
-  "Idle",
-] as const;
-export type Task = (typeof tasks)[number];
+export type Task = string;
 export type Walker = Point & { path: Point[]; face: number; moving: boolean };
 export type Person = Walker & {
   name: string;
@@ -37,20 +25,24 @@ export type Person = Walker & {
   warmth: number;
   morale: number;
   task: Task;
-  priority: boolean;
+  pistol: boolean;
+  armour?: boolean;
+  gun?: boolean;
+  bow?: boolean;
+  rest: number;
+  recipient?: number;
   target: string;
   action: string;
   progress: number;
   duration: number;
-  think: number;
-  tools: boolean;
+  tookBreak: boolean;
   cargo?: Load;
   hidden: boolean;
   cool: number;
-  rank: number;
 };
 export type Beast = Walker & {
   bear: boolean;
+  boar?: boolean;
   hp: number;
   state: string;
   cool: number;
@@ -78,6 +70,8 @@ export type World = {
   decision: string;
   log: string[];
   ammo: number;
+  boost?: number;
+  turretCool?: number;
   heat: boolean;
   meal: number;
   rations?: "Lean" | "Standard" | "Extra";

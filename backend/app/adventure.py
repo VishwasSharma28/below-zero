@@ -34,6 +34,9 @@ class Stock(BaseModel):
     wood: Supply
     medicine: Supply
     fuel: Supply
+    iron: Supply = 0
+    parts: Supply = 0
+    arrows: Supply = 0
 
 
 class Adventure(BaseModel):
@@ -61,7 +64,7 @@ def key(id):
     return {"game_id": {"S": f"adventure#{id}"}}
 
 
-@router.get("/{id}")
+@router.get("/{id}", response_model_exclude_unset=True)
 def resume(id: UUID) -> Adventure:
     row = (
         aws.client("dynamodb")
@@ -82,7 +85,7 @@ def save(id: UUID, state: Adventure):
             Item={
                 **key(id),
                 "revision": {"N": str(state.revision)},
-                "state": {"S": state.model_dump_json()},
+                "state": {"S": state.model_dump_json(exclude_unset=True)},
             },
             ConditionExpression="attribute_not_exists(game_id) OR revision < :new",
             ExpressionAttributeValues={":new": {"N": str(state.revision)}},

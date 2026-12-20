@@ -151,8 +151,11 @@ export function destination(x: number, y: number) {
 }
 export function command(p: Person, job: Person["task"]) {
   if (job === "Idle" && actor(world) === p) cancel(world);
-  else assign(p, job);
-  log(world, p.name + " · " + job);
+  else if (!assign(world, p, job)) {
+    redraw();
+    return;
+  }
+
   save();
   open("");
 }
@@ -246,10 +249,11 @@ export function boot(host: HTMLElement, v: View) {
       if (p.hidden) p.hidden = false;
       else if (
         ["cabin", "clinic", "storage", "workshop", "bunks", "north"].some(
-          (id) => dist(p, landmark(id)) < 3,
+          (id) =>
+            (world.flags[id] || id === "north") && dist(p, landmark(id)) < 3,
         )
       ) {
-        assign(p, "Idle");
+        assign(world, p, "Idle");
         p.hidden = true;
       } else log(world, "Move beside a building to hide.");
     }

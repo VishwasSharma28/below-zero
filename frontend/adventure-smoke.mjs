@@ -19,7 +19,7 @@ try {
   const shot = async (name) =>
     p.screenshot({ path: join(tmpdir(), name + ".png") });
   const state = () =>
-    p.evaluate(() => JSON.parse(localStorage.getItem("below-zero:signal:1")));
+    p.evaluate(() => JSON.parse(localStorage.getItem("below-zero:camp:1")));
   if (process.argv.includes("--fallback"))
     await p.addInitScript(() => {
       const get = HTMLCanvasElement.prototype.getContext;
@@ -27,7 +27,11 @@ try {
         return kind.startsWith("webgl") ? null : get.call(this, kind, ...opts);
       };
     });
-  await p.goto("http://localhost:5173");
+  await p.goto(
+    "http://localhost:5173" +
+      (process.argv.includes("--fallback") ? "?classic" : ""),
+  );
+  assert.equal(await p.locator("a[href*=classic]").count(), 0);
   await p.getByText("New expedition").waitFor();
   await p.waitForTimeout(1500);
   await shot("below-start");
@@ -40,71 +44,70 @@ try {
   await p.keyboard.press("Escape");
   assert((await state()).crew[0].x > 32);
   await p.keyboard.press("Escape");
-  await p.keyboard.press("t");
-  await p.getByText("Repair", { exact: true }).click();
-  for (let i = 1; i <= 5; i++) {
+  async function order(i, task) {
     await p.keyboard.press(String(i));
-    assert.equal((await state()).selected, i - 1);
+    await p.keyboard.press("t");
+    await p.getByRole("button", { name: new RegExp("^" + task + " ") }).click();
+    await p.getByTitle("Time speed").waitFor();
   }
-  await p.getByTitle("Tab · Survivors").click();
-  await p.getByLabel("Meal portions").selectOption("Extra");
-  assert.equal((await state()).rations, "Extra");
+  await p.keyboard.press("2");
+  await p.keyboard.press("t");
+  assert.equal(await p.getByRole("button", { name: /^Chop/ }).count(), 0);
   await p.keyboard.press("Escape");
-  await p.keyboard.press("m");
-  await shot("below-map");
-  await p.keyboard.press("Escape");
+  await order(5, "Logs");
+  await order(3, "Chop");
+  await order(4, "Hunt");
   await p.getByTitle("Time speed").click();
   await p.getByTitle("Time speed").click();
-  await p.waitForTimeout(5200);
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).stock.wood >= 9,
+  );
+  await order(5, "Campfire");
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).flags.fire,
+  );
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).stock.wood >= 8,
+  );
+  await order(5, "Bunks");
   await p.keyboard.press("Escape");
   const before = await state();
-  console.log(
-    before.day,
-    before.minute,
-    before.stock,
-    before.crew.map((s) => [s.name, s.action, s.rank, s.health]),
-  );
-  assert(before.flags.heater);
+  assert.equal(before.crew[4].task, "Bunks");
   await p.reload();
   await p.getByText(/Continue · Day/).click();
   await p.getByTitle("Time speed").waitFor();
   assert.equal((await state()).id, before.id);
-  assert.equal((await state()).rations, "Extra");
+  assert.equal((await state()).crew[4].task, "Bunks");
+  await p.keyboard.press("Escape");
+  await p.getByText("Save & return").click();
+  await p.getByLabel("Save slot").selectOption("2");
+  await p.getByText("New expedition").click();
+  await p.getByTitle("Time speed").waitFor();
+  const slot2 = await p.evaluate(() =>
+    JSON.parse(localStorage.getItem("below-zero:camp:2")),
+  );
+  assert.notEqual(slot2.id, before.id);
+  assert.equal((await state()).id, before.id);
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForTimeout(500);
   await shot("below-mobile");
-  if (process.argv.includes("--campaign")) {
-    await p.setViewportSize({ width: 1200, height: 800 });
-    await p.getByTitle("Time speed").click();
-    await p.getByTitle("Time speed").click();
-    await p.waitForTimeout(8000);
-    await shot("below-fire");
-    await p.getByText("Hold Outpost 07").waitFor({ timeout: 225000 });
-    await p.getByText("Hold Outpost 07").click();
-    await p
-      .getByText("Shelter until dawn", { exact: true })
-      .waitFor({ timeout: 45000 });
-    await shot("below-end");
-    const end = await state();
-    assert.equal(end.day, 7);
-    assert.equal(end.wave, 3);
-    assert(end.flags.cabin && end.heat);
-    console.log(
-      end.ending,
-      end.score,
-      end.crew.map((c) => c.health),
-    );
-    assert(
-      requests.some(([url, status]) => url.endsWith("/fire") && status === 200),
-    );
-  }
+  await p.keyboard.press("Escape");
+  await p.waitForTimeout(500);
+  await p.reload();
+  await p.getByText(/Continue · Day/).waitFor();
+  assert.equal(await p.getByLabel("Save slot").inputValue(), "2");
+  await p.getByLabel("Save slot").selectOption("1");
+  await p.getByText(/Continue · Day/).click();
+  await p.getByTitle("Time speed").waitFor();
+  assert.equal((await state()).id, before.id);
   assert.deepEqual(errors, []);
   assert(
-    requests.some(
-      ([url, status]) => url.includes("adventure/") && status === 200,
-    ),
+    requests.some(([url, status]) => url.includes(before.id) && status === 200),
   );
   assert(!requests.some(([, status]) => status >= 400));
+  console.log(
+    "Browser passed role locks, timed construction, save/reload and slot isolation",
+  );
 } finally {
   await browser.close();
 }

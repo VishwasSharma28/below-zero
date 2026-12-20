@@ -1,11 +1,27 @@
 import type { World } from "./types";
-const slot = "below-zero:signal:1";
+const active = "below-zero:active-camp";
+export let slot = 1;
+try {
+  const last = Number(localStorage.getItem(active));
+  if ([1, 2, 3].includes(last)) slot = last;
+} catch {
+  /* Private browsing may block storage. */
+}
+export function chooseSlot(n: number) {
+  slot = n;
+  try {
+    localStorage.setItem(active, String(n));
+  } catch {
+    /* keep session selection */
+  }
+}
+const key = (n = slot) => "below-zero:camp:" + n;
 const base =
   (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000") +
   "/api/adventure/";
-export function load(): World | null {
+export function load(n = slot): World | null {
   try {
-    return JSON.parse(localStorage.getItem(slot) || "null");
+    return JSON.parse(localStorage.getItem(key(n)) || "null");
   } catch {
     return null;
   }
@@ -30,7 +46,7 @@ export function checkpoint(
   w.revision++;
   const body = JSON.stringify(w);
   try {
-    localStorage.setItem(slot, body);
+    localStorage.setItem(key(), body);
   } catch {
     notify("Local save failed");
     sync = true;

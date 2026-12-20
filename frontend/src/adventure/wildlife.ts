@@ -12,31 +12,65 @@ import { route, follow } from "./navigation";
 import { passable, landmark } from "./geography";
 import { drop } from "./resources";
 import { night } from "./clock";
-export function strike(w: World, p: Person, fx: Effects) {
-  const b = w.beasts
-    .filter((b) => b.hp > 0 && dist(b, p) < (w.ammo ? 4.8 : 1.95))
-    .sort((a, b) => dist(a, p) - dist(b, p))[0];
-  if (!b || p.cool > 0) return false;
-  b.hp -= w.ammo ? 45 : p.name === "Victor" ? 33 : 21;
-  if (w.ammo) w.ammo--;
-  p.cool = 0.65;
-  p.fatigue = clamp(p.fatigue + 3);
+function hit(
+  w: World,
+  b: World["beasts"][number],
+  name: string,
+  damage: number,
+  fx: Effects,
+) {
+  b.hp -= damage;
   fx.sound("hit");
-  if (b.hp <= 0) {
-    w.items.push({
-      x: b.x,
-      y: b.y,
-      id: "game" + w.items.length,
-      label: "Fresh game",
-      kind: "bones",
-      load: { kind: "food", qty: b.bear ? 14 : 7 },
-    });
-    log(w, p.name + " drove off the threat. Collect the game.");
-  } else {
-    b.state = "retreat";
-    b.path = route(b, b.home);
-    b.timer = 3;
+  if (b.hp > 0) return;
+  w.items.push({
+    x: b.x,
+    y: b.y,
+    id: "game" + w.items.length,
+    label: "Fresh game",
+    kind: "bones",
+    load: { kind: "food", qty: b.bear ? 14 : 7 },
+  });
+  log(
+    w,
+    name +
+      " killed a " +
+      (b.bear ? "bear" : b.boar ? "boar" : "wolf") +
+      ". Gather the meat.",
+  );
+}
+export function strike(w: World, p: Person, fx: Effects) {
+  if (!p.health || p.hidden || p.cool > 0) return false;
+  const gun = p.pistol && w.ammo > 0,
+    bow = p.bow && w.stock.arrows > 0;
+  const range = gun ? (p.gun ? 8 : 5) : bow ? 6 : 1.95;
+  const b = w.beasts
+    .filter((b) => b.hp > 0 && dist(b, p) <= range)
+    .sort((a, b) => dist(a, p) - dist(b, p))[0];
+  if (!b) return false;
+  if (p.action === "Sleep" && !p.path.length) {
+    p.action = p.task = "Idle";
+    p.target = "";
+    p.progress = p.duration = 0;
+    log(w, p.name + " woke to defend the camp. Reassign sleep when safe.");
   }
+  const skill = (
+    { Sofia: 1.65, Victor: 1.15, Noah: 1, Marcus: 0.9, Elena: 0.7 } as Record<
+      string,
+      number
+    >
+  )[p.name];
+  const damage = gun ? (p.gun ? 70 : 36) : bow ? 30 : 13;
+  if (gun) w.ammo--;
+  else if (bow) w.stock.arrows--;
+  p.cool = 0.95;
+  p.fatigue = clamp(p.fatigue + 2);
+  hit(
+    w,
+    b,
+    p.name,
+    damage * skill * (w.boost ? 2 : 1) * (p.fatigue > 90 ? 0.65 : 1),
+    fx,
+  );
   return true;
 }
 export function wildlife(w: World, dt: number, fx: Effects) {
@@ -48,7 +82,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       w,
       [
         "",
-        "Fresh tracks west of camp.",
+        "Boar tracks west of camp.",
         "Wolves at the treeline. Post a watch!",
         "A bear is moving in from the pass!",
       ][wave],
@@ -65,8 +99,9 @@ export function wildlife(w: World, dt: number, fx: Effects) {
             x,
             y,
             bear,
+            boar: wave === 1,
             home: { x, y },
-            hp: bear ? 165 : 65,
+            hp: bear ? 285 : wave === 1 ? 92 : 86,
             path: [],
             face: 0,
             moving: false,
@@ -79,10 +114,32 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       }
     }
   }
+  w.boost = Math.max(0, (w.boost ?? 0) - dt * 8);
+  w.turretCool = Math.max(0, (w.turretCool ?? 0) - dt);
+  if (w.beasts.length) {
+    for (const p of w.crew) strike(w, p, fx);
+    if (
+      w.flags.turret &&
+      w.flags.generator &&
+      w.stock.fuel &&
+      w.ammo &&
+      !w.turretCool
+    ) {
+      const target = w.beasts.find(
+        (b) => b.hp > 0 && dist(b, landmark("turret")) < 12,
+      );
+      if (target) {
+        w.ammo--;
+        w.turretCool = 1.25;
+        hit(w, target, "Turret", 65, fx);
+      }
+    }
+  }
   const watched = w.crew.some(
     (p) => p.health && p.action === "Watch" && dist(p, landmark("watch")) < 2,
   );
   for (const b of w.beasts) {
+    if (b.hp <= 0) continue;
     b.timer -= dt;
     b.cool -= dt;
     const close = w.crew
@@ -96,7 +153,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       b.cool <= 0
     ) {
       b.state = "retreat";
-      b.path = route(b, b.home);
+      b.path = route(b, b.home, 1.42, w);
       b.timer = 5;
       b.cool = 8;
       log(w, "The watch bell drove a predator back.");
@@ -106,14 +163,14 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       if (close && dist(close, b) < range) {
         if (b.state !== "hunt") fx.sound("growl");
         b.state = "hunt";
-        b.path = route(b, close, 1);
+        b.path = route(b, close, 1, w);
         b.timer = 0.55;
       } else {
         b.state = "patrol";
         b.timer = 4;
         const x = night(w) ? 32 : Math.round(b.home.x + rng(w) * 14 - 7),
           y = night(w) ? 32 : Math.round(b.home.y + rng(w) * 14 - 7);
-        b.path = route(b, { x, y });
+        b.path = route(b, { x, y }, 1.42, w);
       }
     }
     follow(
@@ -121,22 +178,31 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       dt *
         (b.state === "hunt" ? 2.35 : b.state === "retreat" ? 2.9 : 1.1) *
         (b.bear ? 0.88 : 1),
+      w,
     );
     if (close && b.state === "hunt" && dist(b, close) < 1.45 && b.cool <= 0) {
       const defended =
         dist(b, landmark("fire")) < 12 && (w.flags.gate || watched);
       close.health = clamp(
-        close.health - (b.bear ? 21 : 9) * level * (defended ? 0.4 : 1),
+        close.health -
+          (b.bear ? 29 : b.boar ? 12 : 10) *
+            level *
+            (close.armour ? 0.5 : 1) *
+            (defended ? 0.4 : 1),
       );
       log(
         w,
-        close.name + " was struck by a " + (b.bear ? "bear" : "wolf") + "!",
+        close.name +
+          " was struck by a " +
+          (b.bear ? "bear" : b.boar ? "boar" : "wolf") +
+          "!",
       );
       if (close.action === "Sleep") {
-        close.action = "Guard";
-        close.progress = 0;
-        close.duration = 6;
+        close.action = close.task = "Idle";
+        close.target = "";
+        close.progress = close.duration = 0;
         close.path = [];
+        log(w, close.name + " woke under attack. Reassign sleep when safe.");
       }
       if (!close.health) {
         drop(w, close);
@@ -147,7 +213,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       fx.sound("hit");
       if (defended) {
         b.state = "retreat";
-        b.path = route(b, b.home);
+        b.path = route(b, b.home, 1.42, w);
         b.timer = 5;
       }
     }

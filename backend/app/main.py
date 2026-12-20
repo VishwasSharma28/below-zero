@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from mangum import Mangum
 
 from . import ai, aws, engine
-from .models import Game, Plan, Report, Survivor, Turn
+from .models import Difficulty, Game, Plan, Report, Survivor, Turn
 
 app = FastAPI(title="Below Zero")
 app.add_middleware(
@@ -31,8 +31,13 @@ def unavailable(request, exc):
 
 
 @api.post("/create")
-def create(seed: int | None = Query(None, ge=0, le=2147483647)) -> Game:
-    return aws.write(engine.create(randbelow(2**31) if seed is None else seed))
+def create(
+    seed: int | None = Query(None, ge=0, le=2147483647),
+    difficulty: Difficulty = "Survival",
+) -> Game:
+    return aws.write(
+        engine.create(randbelow(2**31) if seed is None else seed, difficulty)
+    )
 
 
 @api.get("/{id}")

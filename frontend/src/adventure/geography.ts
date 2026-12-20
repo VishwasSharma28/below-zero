@@ -47,7 +47,12 @@ put("heater", "Heater", 29, 29);
 put("tower", "Radio tower", 41, 26);
 put("watch", "Watchtower", 22, 35);
 put("gate", "Palisade", 40, 33);
-put("pile", "Woodpile", 36, 37);
+put("turret", "Sentry turret", 36, 37);
+put("iron", "Iron seam", 21, 31, "ore");
+put("goat", "Mountain goat", 20, 27, "goat");
+put("orchard", "Wild apple tree", 35, 35, "orchard");
+put("fruit", "Wild apples", 34, 34, "apple", { kind: "food", qty: 10 });
+put("aid", "Field kit", 26, 32, "crate", { kind: "medicine", qty: 4 });
 put("pier", "Fishing hole", 48, 34);
 put("camp", "Lost expedition", 15, 22, "tent");
 put("tracks", "Boot prints", 30, 17);
@@ -65,6 +70,7 @@ put("lakebox", "Frozen supplies", 56, 30, "crate", { kind: "food", qty: 14 });
 put("branch", "Fallen pine", 28, 34, "branch", { kind: "wood", qty: 4 });
 put("berries", "Crowberries", 20, 32, "berry", { kind: "food", qty: 6 });
 put("crate", "Emergency tin", 43, 29, "crate", { kind: "fuel", qty: 6 });
+const conditional = new Map<number, string>();
 export const solid = new Set<number>();
 for (const b of base) {
   if (b.kind === "house") {
@@ -78,7 +84,7 @@ for (let x = 22; x <= 42; x++)
   for (const y of [23, 40]) {
     if (x >= 30 && x <= 35) continue;
     put("f" + x + "-" + y, "Fence", x, y, "fence");
-    solid.add(y * W + x);
+    conditional.set(y * W + x, "gate");
   }
 for (let y = 1; y < H - 1; y++)
   for (let x = 1; x < W - 1; x++) {
@@ -148,7 +154,7 @@ for (const [x, y] of [
   [40, 30],
 ]) {
   put("light" + index({ x, y }), "Lantern", x, y, "lamp");
-  solid.add(y * W + x);
+  conditional.set(y * W + x, "generator");
 }
 export const forest = base.filter((b) => b.kind === "tree");
 export const landmark = (id: string) => base.find((b) => b.id === id)!;
@@ -166,9 +172,10 @@ export function lookup(w: World, id: string) {
   );
 }
 export const near = (a: Point, b: Point) => dist(a, b) <= 1.55;
-export const passable = (x: number, y: number) =>
+export const passable = (x: number, y: number, w?: World) =>
   x > 0.55 &&
   x < W - 1.55 &&
   y > 0.55 &&
   y < H - 1.55 &&
-  !solid.has(index({ x, y }));
+  !solid.has(index({ x, y })) &&
+  !w?.flags[conditional.get(index({ x, y })) ?? ""];
