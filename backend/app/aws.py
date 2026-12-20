@@ -1,9 +1,11 @@
 import os
 from pathlib import Path
+
 import boto3
 from botocore.config import Config
 from dotenv import load_dotenv
 from fastapi import HTTPException
+
 from .models import Game
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")
@@ -22,7 +24,7 @@ def client(service):
         else endpoint
     )
     credentials = (
-        dict(aws_access_key_id="test", aws_secret_access_key="test") if local else {}
+        {"aws_access_key_id": "test", "aws_secret_access_key": "test"} if local else {}
     )
     return boto3.client(
         service,
@@ -49,12 +51,12 @@ def read(game_id):
 def write(g, previous=None):
     db = client("dynamodb")
     condition = (
-        dict(ConditionExpression="attribute_not_exists(game_id)")
+        {"ConditionExpression": "attribute_not_exists(game_id)"}
         if previous is None
-        else dict(
-            ConditionExpression="revision = :old",
-            ExpressionAttributeValues={":old": {"N": str(previous)}},
-        )
+        else {
+            "ConditionExpression": "revision = :old",
+            "ExpressionAttributeValues": {":old": {"N": str(previous)}},
+        }
     )
     try:
         db.put_item(

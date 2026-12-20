@@ -1,10 +1,11 @@
 import json
+
 import pytest
-from fastapi.testclient import TestClient
-from moto import mock_aws
-from app import engine, ai, aws
+from app import ai, aws, engine
 from app.main import app
 from app.models import Plan
+from fastapi.testclient import TestClient
+from moto import mock_aws
 
 
 def ready(seed=24):
@@ -27,7 +28,12 @@ def step(g):
 def test_start():
     g = ready()
     assert g.version == 0 and len(g.survivors) == 5
-    assert g.resources.model_dump() == dict(food=50, wood=40, fuel=25, medicine=10)
+    assert g.resources.model_dump() == {
+        "food": 50,
+        "wood": 40,
+        "fuel": 25,
+        "medicine": 10,
+    }
     assert (g.weather, g.event) == (ready().weather, ready().event)
 
 
@@ -39,8 +45,13 @@ def test_costs_and_weather():
     cold.weather, cold.temperature = "Blizzard", -40
     step(mild)
     step(cold)
-    assert mild.resources.model_dump() == dict(food=52, wood=44, fuel=27, medicine=9)
-    assert cold.resources.food == 46
+    assert mild.resources.model_dump() == {
+        "food": 46,
+        "wood": 38,
+        "fuel": 24,
+        "medicine": 9,
+    }
+    assert cold.resources.food == 43
     assert cold.survivors[2].warmth < mild.survivors[2].warmth
     assert mild.survivors[0].trust < 70
 
@@ -88,8 +99,8 @@ def test_api(monkeypatch):
     db = aws.client("dynamodb")
     db.create_table(
         TableName=aws.table,
-        KeySchema=[dict(AttributeName="game_id", KeyType="HASH")],
-        AttributeDefinitions=[dict(AttributeName="game_id", AttributeType="S")],
+        KeySchema=[{"AttributeName": "game_id", "KeyType": "HASH"}],
+        AttributeDefinitions=[{"AttributeName": "game_id", "AttributeType": "S"}],
         BillingMode="PAY_PER_REQUEST",
     )
     c = TestClient(app)
@@ -100,15 +111,79 @@ def test_api(monkeypatch):
     assert len(c.get(path + "/survivors").json()) == 5
     assert c.get(path + "/summary").status_code == 409
     p = ready().pending.model_dump()
-    for wrong in [dict(rations=-1), dict(fuel=7), dict(jobs={}), dict(wood=1.5)]:
+    for wrong in [{"rations": -1}, {"fuel": 7}, {"jobs": {}}, {"wood": 1.5}]:
         assert c.post(path + "/action", json=p | wrong).status_code == 422
     for d in range(1, 8):
         p.update(day=d, version=g["version"])
         submitted = c.post(path + "/action", json=p).json()
         assert c.get(path).json()["pending"] == p
         assert c.post(path + "/action", json=p).status_code == 409
-        t = dict(day=d, version=submitted["version"])
+        t = {"day": d, "version": submitted["version"]}
         g = c.post(path + "/next-day", json=t).json()
         assert c.post(path + "/next-day", json=t).status_code == 409
     assert c.get(path + "/summary").json()["status"] == "victory"
     assert len(c.get(path + "/events").json()) == 7
+
+
+def test_lambda_http_v2():
+    from app.main import handler
+
+    response = handler(
+        {
+            "version": "2.0",
+            "rawPath": "/openapi.json",
+            "rawQueryString": "",
+            "headers": {"host": "localhost"},
+            "requestContext": {
+                "http": {
+                    "method": "GET",
+                    "path": "/openapi.json",
+                    "sourceIp": "127.0.0.1",
+                }
+            },
+        },
+        None,
+    )
+    assert response["statusCode"] == 200
+    assert "/api/game/create" in json.loads(response["body"])["paths"]
+
+
+def test_refusal_and_unaffordable_ai():
+    g = ready()
+    g.weather = "Blizzard"
+    g.pending.jobs["marcus"] = "Hunt"
+    g.resources.wood = 5
+    rows = ai.simulated(g)
+    assert rows[0].decision == "refuse" and rows[0].proposed_action == "Rest"
+    rows[0].proposed_action = "Repair"
+    with pytest.raises(ValueError, match="Insufficient wood"):
+        ai.parse(g, json.dumps([r.model_dump() for r in rows]))
+
+
+def test_batched_proxy(monkeypatch):
+    g = ready()
+    calls = []
+
+    class Proxy:
+        def converse(self, **request):
+            calls.append(request)
+            return {
+                "stopReason": "end_turn",
+                "output": {
+                    "message": {
+                        "content": [
+                            {
+                                "text": json.dumps(
+                                    [r.model_dump() for r in ai.simulated(g)]
+                                )
+                            }
+                        ]
+                    }
+                },
+            }
+
+    monkeypatch.setattr(aws, "mode", "proxy")
+    monkeypatch.setenv("BEDROCK_MODEL_ID", "example")
+    monkeypatch.setattr(aws, "client", lambda service: Proxy())
+    assert ai.decide(g) == (ai.simulated(g), "Live proxy")
+    assert len(calls) == 1

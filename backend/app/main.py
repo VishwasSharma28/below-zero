@@ -1,13 +1,15 @@
+import os
 from secrets import randbelow
 from uuid import UUID
-import os
-from fastapi import FastAPI, HTTPException, APIRouter, Query
+
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import APIRouter, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from botocore.exceptions import BotoCoreError, ClientError
 from mangum import Mangum
-from . import aws, engine, ai
-from .models import Game, Survivor, Report, Plan, Turn
+
+from . import ai, aws, engine
+from .models import Game, Plan, Report, Survivor, Turn
 
 app = FastAPI(title="Below Zero")
 app.add_middleware(

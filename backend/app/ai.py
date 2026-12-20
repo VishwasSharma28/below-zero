@@ -1,9 +1,11 @@
-import os
 import logging
+import os
+
 from pydantic import TypeAdapter
+
 from . import aws
-from .models import Reaction
 from .engine import living, validate
+from .models import Reaction
 
 VOICE = {
     "marcus": ("Every degree counts.", "I ran the numbers. We need a margin."),
@@ -55,6 +57,32 @@ def simulated(g):
                 "I'll look for another cache.",
                 "Is that all we have left?",
             ][g.survivors.index(s)]
+        elif g.event == "Stranded traveller" and s.id == "elena":
+            line = (
+                "I'll make up a bed by the stove."
+                if p.admit
+                else "I can still hear them knocking. We could have shared."
+            )
+        elif g.event == "Heater failure" and s.id == "marcus":
+            line = (
+                "I'll bypass the cracked valve. Keep the fire low."
+                if job == "Repair"
+                else "That pressure gauge is falling. Who's fixing it?"
+            )
+        elif g.event == "Supply cache" and s.id == "sofia":
+            line = (
+                "I know a shortcut to those crates."
+                if job == "Explore"
+                else "The snow will bury those crates by dawn."
+            )
+        elif g.event == "Food shortage" and s.id == "victor":
+            line = (
+                "I'll track that herd past the river if I have to."
+                if job == "Hunt"
+                else "We need meat. Why am I off the hunt?"
+            )
+        elif g.event == "Survivor conflict" and s.id == "noah":
+            line = "I can work a double shift. Just please stop shouting."
         elif s.hunger > 50:
             line = "Yesterday's meal wasn't enough. " + line
         elif s.warmth < 40:
@@ -100,12 +128,17 @@ def decide(g):
             inferenceConfig={"maxTokens": 1200, "temperature": 0.3},
         )
         if not stub:
-            if response["stopReason"] != "end_turn":
+            if (
+                response["stopReason"] != "end_turn"
+                or len(response["output"]["message"]["content"]) != 1
+            ):
                 raise ValueError("Incomplete reply")
             return parse(
                 g, response["output"]["message"]["content"][0]["text"]
             ), "Live proxy" if aws.mode == "proxy" else "Amazon Bedrock"
-    except Exception as exc:
-        logging.warning("Inference unavailable: %s", type(exc).__name__)
+    except Exception as exc:  # noqa: BLE001 - inference is optional at this boundary
+        logging.getLogger(__name__).warning(
+            "Inference unavailable: %s", type(exc).__name__
+        )
         return simulated(g), "Simulated fallback"
     return simulated(g), "Simulated AI"

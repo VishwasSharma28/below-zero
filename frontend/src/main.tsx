@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { useState, useRef, lazy, Suspense } from "react";
+import { useEffect, useState, useRef, lazy, Suspense } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -33,7 +33,9 @@ import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/600.css";
 import "./style.css";
-const Scene = lazy(() => import("./Scene"));
+const Scene = lazy(() =>
+  import("./Scene").catch(() => ({ default: () => <></> })),
+);
 function Brand() {
   return (
     <div className="flex items-center gap-3">
@@ -53,6 +55,12 @@ function Brand() {
 }
 function Sound() {
   const ctx = useRef<AudioContext | null>(null);
+  useEffect(
+    () => () => {
+      void ctx.current?.close();
+    },
+    [],
+  );
   const [on, toggle] = useState(false);
   function change() {
     if (ctx.current) {
@@ -169,9 +177,9 @@ function Menu() {
           extra warmth.
         </p>
         <p>
-          Select portraits to inspect the crew. Assign specialists for better
-          yields. High hunger, fatigue and low warmth or morale cost health.
-          Rest before exhaustion forces a refusal.
+          Everyone starts on rest. Select portraits to inspect the crew. Assign
+          specialists for better yields. High hunger, fatigue and low warmth or
+          morale cost health. Rest before exhaustion forces a refusal.
         </p>
         <p>
           End the day to commit your orders. The field log shows actual choices
@@ -185,7 +193,7 @@ function defaults(g: Game): Plan {
   const crew = g.survivors.filter((s) => s.alive);
   return {
     jobs: Object.fromEntries(
-      crew.map((s) => [s.id, s.fatigue >= 80 ? "Rest" : s.skill]),
+      crew.map((s) => [s.id, g.history.at(-1)?.plan.jobs[s.id] ?? "Rest"]),
     ),
     rations: Math.min(2, Math.floor(g.resources.food / crew.length)),
     fuel: Math.min(4, g.resources.fuel),
@@ -204,6 +212,9 @@ function Camp({ g }: { g: Game }) {
   );
   const person = g.survivors[selected];
   const journal = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (!g.pending) window.scrollTo(0, 0);
+  }, [g.day, g.pending, g.status]);
   const ended = g.status !== "active";
   const count = g.survivors.filter((s) => s.alive).length;
   const assigned = Object.values(plan.jobs);
@@ -360,6 +371,13 @@ function Camp({ g }: { g: Game }) {
         </div>
         <section className="panel">
           <h3>{ended ? "Final roster" : "Assignments"}</h3>
+          {!ended && (
+            <small>
+              {g.day === 1
+                ? "Choose a job for each survivor"
+                : "Last orders carried forward · Review fatigue"}
+            </small>
+          )}
           {g.survivors.map((s, i) => (
             <div
               className={"row " + (selected === i ? "active" : "")}
@@ -491,7 +509,14 @@ function App() {
       <Suspense>
         <Scene weather={game?.weather || "Snowfall"} />
       </Suspense>
-      {game ? <Camp g={game} key={game.day + game.status} /> : <Menu />}
+      {game ? (
+        <Camp
+          g={game}
+          key={game.game_id + game.day + game.status + !!game.pending}
+        />
+      ) : (
+        <Menu />
+      )}
       {busy && (
         <aside role="status">
           <Compass className="animate-spin" /> Contacting outpost…

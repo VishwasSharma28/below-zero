@@ -1,5 +1,6 @@
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
+
 from pydantic import BaseModel, ConfigDict, Field
 
 Score = Annotated[int, Field(ge=0, le=100)]

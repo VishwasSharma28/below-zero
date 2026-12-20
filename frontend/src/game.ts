@@ -2,9 +2,9 @@ import { create } from "zustand";
 export const jobs = {
   Repair: "Boost heat by 12° (Marcus 20°) for 3 wood",
   Treat: "Heal the weakest by 20 (Elena 36) for 1 medicine",
-  Hunt: "Bring back 7 food (Victor 12)",
-  Explore: "Find 3 fuel (Sofia 6) and recover any cache",
-  Gather: "Collect 7 wood (Noah 12)",
+  Hunt: "Bring back 4 food (Victor 6)",
+  Explore: "Find 1 fuel (Sofia 3) and recover any cache",
+  Gather: "Collect 4 wood (Noah 6)",
   Rest: "Recover 50 fatigue",
 };
 export type Job = keyof typeof jobs;

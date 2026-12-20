@@ -9,3 +9,6 @@ __pycache__/
 .aws-sam/
 .floci/
 *.log
+.env.*
+!.env.example
+samconfig.toml

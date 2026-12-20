@@ -1,0 +1,18 @@
+services:
+  floci:
+    image: floci/floci:2.7.0
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      FLOCI_STORAGE_MODE: hybrid
+      FLOCI_STORAGE_PERSISTENT_PATH: /app/data
+      FLOCI_SERVICES_BEDROCK_RUNTIME_BACKEND: ${BEDROCK_MODE:-stub}
+      FLOCI_SERVICES_BEDROCK_RUNTIME_PROXY_DEFAULT_MODEL: ${PROXY_MODEL:-local-model}
+      FLOCI_SERVICES_BEDROCK_RUNTIME_PROXY_URL: ${PROXY_URL:-http://host.docker.internal:11434/v1}
+      FLOCI_SERVICES_BEDROCK_RUNTIME_PROXY_API_KEY: ${PROXY_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - saves:/app/data
+volumes:
+  saves:

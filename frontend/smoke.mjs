@@ -24,7 +24,19 @@ try {
       await p.getByText("Continue campaign").click();
     }
     await p.getByText("Day " + day + " / 7").waitFor();
-    if (day === 1) await p.screenshot({ path: "/tmp/camp.png" });
+    if (day === 1) {
+      for (const [name, job] of Object.entries({
+        Marcus: "Repair",
+        Elena: "Treat",
+        Victor: "Hunt",
+        Sofia: "Explore",
+        Noah: "Gather",
+      })) {
+        await p.getByLabel(name + " assignment").selectOption(job);
+      }
+      await p.getByLabel("Shelter traveller").check();
+      await p.screenshot({ path: "/tmp/camp.png" });
+    }
     if (day === 4) {
       await p.setViewportSize({ width: 390, height: 844 });
       await p.screenshot({ path: "/tmp/mobile.png", fullPage: true });
@@ -39,6 +51,26 @@ try {
     if (day === 7) assert.equal(g.status, "victory");
   }
   await p.getByText("victory", { exact: true }).waitFor();
+  await p.getByLabel("Main menu").click();
+  p.on("dialog", (d) => d.accept());
+  await p.getByText("New campaign").click();
+  for (let d = 1; d <= 7; d++) {
+    await p.getByText("Day " + d + " / 7").waitFor();
+    for (const k of ["rations", "wood", "fuel"]) {
+      const less = p.getByLabel("Less " + k);
+      while (await less.isEnabled()) await less.click();
+    }
+    const res = p.waitForResponse(
+      (r) => r.url().endsWith("/next-day") && r.request().method() === "POST",
+    );
+    await p.getByText("End day " + d).click();
+    const g = await (await res).json();
+    if (g.status === "defeat") {
+      console.log("Defeat confirmed on day", d);
+      break;
+    }
+  }
+  await p.getByText("defeat", { exact: true }).waitFor();
 } finally {
   await browser.close();
 }

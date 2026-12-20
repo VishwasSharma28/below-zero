@@ -1,5 +1,6 @@
 from random import Random
-from .models import Game, Survivor, Report
+
+from .models import Game, Report, Survivor
 
 CREW = [
     ("Marcus", "Engineer", "logical, cautious", "Repair"),
@@ -49,12 +50,12 @@ def create(seed):
 
 
 def costs(g, p, jobs):
-    return dict(
-        food=p.rations * len(living(g)) + 4 * p.admit,
-        wood=p.wood + 3 * list(jobs).count("Repair"),
-        fuel=p.fuel,
-        medicine=list(jobs).count("Treat"),
-    )
+    return {
+        "food": p.rations * len(living(g)) + 4 * p.admit,
+        "wood": p.wood + 3 * list(jobs).count("Repair"),
+        "fuel": p.fuel,
+        "medicine": list(jobs).count("Treat"),
+    }
 
 
 def validate(g, p, jobs):
@@ -101,13 +102,13 @@ def resolve(g, reactions, source):
         if job in ("Hunt", "Gather", "Explore"):
             key = {"Hunt": "food", "Gather": "wood", "Explore": "fuel"}[job]
             gain = (
-                (6 if job == "Explore" else 12)
+                (3 if job == "Explore" else 6)
                 if expert
-                else (3 if job == "Explore" else 7)
+                else (1 if job == "Explore" else 4)
             )
             adjust(g.resources, key, gain // 2 if storm else gain)
             if job == "Explore" and cache:
-                for k, v in dict(food=10, wood=8, medicine=3).items():
+                for k, v in {"food": 10, "wood": 8, "medicine": 3}.items():
                     adjust(g.resources, k, v)
                 cache = False
                 notes.append("Cache recovered.")
