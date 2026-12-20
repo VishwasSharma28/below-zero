@@ -1,6 +1,8 @@
+import { rollHunt } from "./wildlife";
+import { updateWeather } from "./weather";
 import { type World, log, rng } from "./types";
 export const dispatch = [
-  "Press T to assign work. Have the Builder gather Logs, Light fire and Chop. Send the Scout hunting. Build bunks before night.",
+  "Press T to assign work. Have the Builder light the fire. Send the Hunter Gatherer to chop and hunt. Build bunks before night.",
   "Build a workshop. Mine iron to make parts and ammunition.",
   "The Scout spotted boot prints under the pass. Follow the survey trail.",
   "A pack is closing in. Build the palisade and post a watch.",
@@ -27,6 +29,8 @@ export function dawn(w: World) {
     w.flags.broken = true;
     log(w, "Generator seized. The Engineer can repair it with iron.");
   }
+  rollHunt(w);
+  updateWeather(w);
   w.story = dispatch[w.day - 1];
   log(w, "Day " + w.day + " · " + w.story);
 }

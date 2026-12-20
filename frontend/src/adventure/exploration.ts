@@ -39,7 +39,7 @@ export function reveal(w: World, p: Person) {
       ...w.checkpoints,
       landmark("pier"),
       landmark("iron"),
-      landmark("goat"),
+      ...(w.hunt && !w.hunt.gone ? [w.hunt] : []),
     ]) {
       const key = "found-" + b.id;
       if (!w.flags[key] && seen.has(index(b))) {

@@ -14,6 +14,7 @@ import { needs, supplies } from "./resources";
 import { worker } from "./ai";
 import { direct } from "./controller";
 import { neighbours } from "./npcs";
+import { updateWeather } from "./weather";
 import { wildlife } from "./wildlife";
 import { dawn, conclude } from "./story";
 import { reveal } from "./exploration";
@@ -21,8 +22,8 @@ import { minutesPerSecond } from "./clock";
 const roster = [
   ["Marcus", "Engineer", "Cautious", 32, 30],
   ["Elena", "Doctor", "Selfless", 27, 31],
-  ["Victor", "Manager", "Fearless", 29, 33],
-  ["Sofia", "Traveller / Scout", "Curious", 35, 33],
+  ["Victor", "Hunter Gatherer", "Fearless", 29, 33],
+  ["Sofia", "Scout", "Curious", 35, 33],
   ["Noah", "Builder", "Dependable", 28, 31],
 ] as const;
 export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
@@ -65,7 +66,7 @@ export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
     items: base.filter((b) => b.load).map((b) => ({ ...b })),
     beasts: [],
     flags: { cabin: true },
-    buildVersion: 2,
+    buildVersion: 3,
     checkpoints: [],
     defenses: [],
     story: "",
@@ -123,6 +124,7 @@ export function tick(
   }
   if (Math.abs(w.minute - 720) < 1e-8) w.minute = 720;
   if (old < 720 && w.minute >= 720) fx.sound("dusk");
+  updateWeather(w);
   const meal = Math.floor(w.minute / 240);
   if (meal !== w.meal) {
     w.meal = meal;

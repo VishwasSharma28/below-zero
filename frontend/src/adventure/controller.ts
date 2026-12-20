@@ -41,14 +41,14 @@ export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
   const p = actor(w);
   return [
     ...guests(w),
+    ...(w.hunt && !w.hunt.gone ? [w.hunt] : []),
     ...w.checkpoints,
     ...w.items,
     ...base.filter(
       (b) =>
         !b.load &&
-        !["npc", "fence", "rock", "pine", "lamp"].includes(b.kind) &&
-        !w.flags["cut" + b.id] &&
-        !(b.id === "goat" && w.flags["hunt" + w.day]),
+        !["npc", "fence", "rock", "lamp"].includes(b.kind) &&
+        !w.flags["cut" + b.id],
     ),
     ...w.crew
       .filter((c) => p.id === "Elena" && c !== p && c.health && c.health < 95)

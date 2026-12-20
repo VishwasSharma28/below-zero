@@ -4,21 +4,21 @@
 
 Start an expedition in an empty slot. The interactive tutorial follows actual movement, jobs, inventory checks, ignition, workbench inspection and the crew overview. Use **Esc** to replay it. **WASD** and arrows move the selected agent. Shift runs. **1–5** switch characters. **T** opens orders, including the rename field. **Tab** shows everyone’s needs, equipment, tasks and ration options.
 
-**P** pauses. At 1× the sun sets ten minutes after the 06:00 start. Night lasts another ten minutes. Use the clock to cycle 1×, 3×, 8× and 24×. Work times are base seconds at 1×. Travel and breaks take additional time. Coordinate speeds up productive work. Opening a panel pauses time.
+**P** pauses. At 1× the sun sets ten minutes after the 06:00 start. Night lasts another ten minutes. Use the clock to cycle 1×, 3× and 8×. Work times are base seconds at 1×. Travel and breaks take additional time. Coordinate speeds up productive work. Opening a panel pauses time.
 
 | Key | Initial name and role | Opening orders |
 | --- | --- | --- |
-| 5 | Noah, Builder | Logs, Light fire, Chop, Bunks, Mine and Workshop |
-| 4 | Sofia, Traveller / Scout | Hunt, then Explore. Fish after the engineer makes a rod. |
-| 3 | Victor, Manager | Fetch Water, then Coordinate. Use Dispatch to give a specialist an order without switching control. |
+| 5 | Noah, Builder | Logs, Light fire, Bunks and Workshop. Craft parts, bows, arrows and rods. |
+| 4 | Sofia, Traveller / Scout | Explore to discover locations and signal clues. |
+| 3 | Victor, Hunter Gatherer | Chop, Hunt, Mine and Fish. Use Dispatch to give a specialist an order without switching control. |
 | 1 | Marcus, Engineer | Inspect the workbench. After workshop construction, make Rounds, a Rod and a Heater. |
 | 2 | Elena, Doctor | Collect the field kit. Use Treat, Self care or longer Surgery at the Clinic. |
 
-Each order finishes once. Switching characters preserves jobs. Manual walking interrupts work. Orders check costs again before spending materials on completion. Leave wood for the fire.
+Each order finishes once. Switching characters preserves jobs. Manual walking interrupts work. Orders check costs again before spending materials on completion. Leave wood for the fire. Workers who need supplies visit the cabin for wood or the Workshop for parts and carry them back before construction begins.
 
 ## Inventory and checkpoints
 
-Click an object or use **E** nearby. Loose pickups take 1.5 seconds at normal speed and go straight into community inventory. **I** opens the inventory, including gear, ammunition and carried loads. Mining, chopping, fishing and hunting produce bulk loads. The worker automatically heads for the nearest reachable checkpoint by walking distance. Movement interrupts delivery without dropping cargo. **E** or the Deliver order resumes delivery. Walking close to a checkpoint also transfers the load. A Manager can recover cargo from a lost survivor.
+Click an object or use **E** nearby. Anyone can gather fallen logs and loose items. Loose pickups take 1.5 seconds at normal speed and go straight into community inventory. **I** opens the inventory, including gear, ammunition and carried loads. Mining, chopping, fishing and hunting produce bulk loads. The worker automatically heads for the nearest reachable checkpoint by walking distance. Movement interrupts delivery without dropping cargo. **E** or the Deliver order resumes delivery. Walking close to a checkpoint also transfers the load. The Hunter Gatherer can recover cargo from a lost survivor.
 
 Use **M** or click the small map. The teal crosses are transfer points. Each campaign has a base checkpoint and randomized field checkpoints. Purple marks show loose supplies. Watch for named spawn areas, red predators and the numbered crew. Walking reveals terrain. **J** opens the field journal.
 
@@ -26,13 +26,15 @@ Use **M** or click the small map. The teal crosses are transfer points. Each cam
 
 The cabin starts cold. Use three wood to light the fireplace. Every four in-game hours heat consumes two wood, one with a heater, plus one below −35°C. Build bunks for eight wood. Place facilities at the marked plots by selecting their construction orders. A storehouse improves bulk yield.
 
-The crew eats every eight game hours. Lean portions wait until hunger reaches 45. Standard servings start at 16. Extra offers seconds above 22. Collect water at the ice hole. Water shortages increase fatigue. Apples fall twice daily. Gather meat after combat. Fish or hunt before meals. Assign Sleep individually at dusk. Ground sleep restores less energy. Send cold explorers back with Warm up.
+The crew eats every eight game hours. Lean portions wait until hunger reaches 45. Standard servings start at 16. Extra offers seconds above 22. Collect water at the ice hole. Water shortages increase fatigue. Apples fall twice daily. Gather meat after combat. Fish or hunt before meals. Hunting grounds shift each day. Sometimes the crew finds meat to collect instead of a live goat.
+
+Assign **Sleep** to rest in place or **Sleep in sleeping quarters** to walk to the bunks for better recovery. Floating Zs mark sleeping survivors and an X marks the dead. Weather can change every three game hours. Snow and extreme cold can damage exposed survivors. Use **Warm up** to bring them back to the fire.
 
 ## Equipment, defences and trade
 
-Build the Workshop using eight wood and three iron. Use the Engineer’s workbench to make parts, rounds, arrows and the shared rod. Select the recipient before crafting armour, a bow or a rifle, or servicing their worn firearm. Pistols start empty. Everyone in range fights. The Scout does the most damage. Firearms use shared rounds, bows use arrows and unarmed agents defend at close range.
+Build the Workshop using eight wood and three iron. Use the Engineer’s workbench to make parts, rounds, arrows and the shared rod. Select the recipient before crafting armour, a bow or a rifle, or servicing their worn firearm. Pistols start empty. Everyone in range fights. The Hunter Gatherer does the most damage. Firearms use shared rounds, bows use arrows and unarmed agents defend at close range.
 
-Draw attackers away with movement. **F** attacks in range and **H** hides near shelter. The Palisade adds fencing and reduces damage. The Scout can use the Watchtower. Build a Generator and Palisade before ordering a turret. Choose Turret or Trap, then click an empty explored tile. **Esc** cancels placement. Turrets need power, fuel and ammunition. Traps trigger once. The Engineer repairs generator failures. Ranger caches sometimes grant extra parts and three hours of double damage.
+Draw attackers away with movement. **F** attacks in range and **H** hides near shelter. The Palisade adds fencing and reduces damage. The Hunter Gatherer can use the Watchtower. Build a Generator and Palisade before ordering a turret. Choose Turret or Trap, then click an empty explored tile. **Esc** cancels placement. Turrets need power, fuel and ammunition. Traps trigger once. The Engineer repairs generator failures. Ranger caches sometimes grant extra parts and three hours of double damage.
 
 Look for Mira on the way to the cabin on day one and during later visits. Approach and press **E**. She offers an emerald for four iron and a diamond for two parts, limited to one of each per visit. Redeem stones with her or other survivors for medicine, food, fuel or parts.
 

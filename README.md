@@ -19,7 +19,7 @@ On Linux or macOS run `make setup` and `make dev`. See [the adventure guide](ADV
 
 Choose one of three save slots and a difficulty. Each agent has a pistol, with no ammunition. All camp resources start at zero. Press **P** to pause while planning, then select a survivor with **1–5** and open orders with **T**.
 
-The basic cabin is standing but the fireplace is cold. Have Noah gather **Logs**, then **Light fire**, **Chop** and build **Bunks**. Send Sofia on **Hunt** and Victor for **Water**. Inspect shared stores with **I**. At dusk, explicitly assign **Sleep** or keep a lookout on **Watch**.
+The basic cabin is standing but the fireplace is cold. Have Noah gather **Logs**, then **Light fire**. Send Victor to **Chop** and **Hunt** while Sofia uses **Explore**. Build **Bunks** with Noah. Inspect shared stores with **I**. At dusk, explicitly assign **Sleep** on the spot, send survivors to **Sleep in sleeping quarters** for better recovery, or keep a lookout on **Watch**.
 
 The first expedition includes a short interactive tutorial. Use **Esc** to replay it, restart the active slot or adjust the audio mix. Daylight and night each last ten minutes at 1× speed.
 

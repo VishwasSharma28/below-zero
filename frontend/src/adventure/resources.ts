@@ -9,7 +9,7 @@ import {
   difficulty,
 } from "./types";
 import { area, landmark, passable, ice, hash } from "./geography";
-import { temperature } from "./weather";
+import { temperature, weather } from "./weather";
 import { night } from "./clock";
 export function add(w: World, k: Supply, qty: number) {
   w.stock[k] = Math.min(999, w.stock[k] + qty);
@@ -25,7 +25,7 @@ export function supplies(w: World) {
   if (w.meal === 3)
     log(
       w,
-      "Nightfall · assign Sleep to each survivor or post the Scout on watch.",
+      "Nightfall · assign Sleep to each survivor or post the Hunter Gatherer on watch.",
     );
   if (w.meal === 0 || w.meal === 3) {
     const x = 34 + Math.floor(rng(w) * 4);
@@ -128,11 +128,24 @@ export function needs(w: World, p: Person, dt: number) {
       w.flags.crack = true;
     }
   }
+  const sheltered =
+    p.hidden ||
+    p.visit?.phase === "inside" ||
+    (asleep && p.target === "bunks") ||
+    (inside &&
+      ["cabin", "workshop", "bunks", "clinic", "storage"].some(
+        (id) => w.flags[id] && dist(p, landmark(id)) <= 2.25,
+      ));
+  const degrees = temperature(w),
+    sky = weather(w);
   const powered = w.flags.generator && w.stock.fuel > 0;
   const warmth =
-    w.heat && (byFire || (inside && (w.flags.cabin || w.flags.heater)));
+    w.heat &&
+    (byFire ||
+      (inside &&
+        (sheltered || (w.flags.heater && dist(p, landmark("heater")) < 5))));
   const chilling =
-    -temperature(w) / 40 +
+    -degrees / 40 +
     (zone === "Mountain pass" ? 0.52 : 0) +
     (zone === "Mirror lake" && !w.flags.aya ? 0.24 : 0);
   p.warmth = clamp(
@@ -144,7 +157,7 @@ export function needs(w: World, p: Person, dt: number) {
             : asleep
               ? 1.5
               : 0.67 + (powered ? 0.4 : 0) - chilling * 0.4
-          : -chilling * (w.day === 1 ? 0.52 : 0.81)),
+          : -chilling * (sheltered ? 0.3 : w.day === 1 ? 0.52 : 0.81)),
   );
   p.hunger = clamp(p.hunger + dt * mode.rate * (0.22 + exert * 0.12));
   p.fatigue = clamp(
@@ -165,7 +178,23 @@ export function needs(w: World, p: Person, dt: number) {
             ? -0.65
             : -0.018),
   );
+  // Wind and blowing snow hurt exposed survivors even before hypothermia.
+  // The intensity changes with the seeded front, never with the frame rate.
+  const severity =
+    sky === "Blizzard"
+      ? 0.32
+      : sky === "Deep freeze"
+        ? 0.16
+        : sky === "Snowfall"
+          ? 0.07
+          : 0;
+  const exposure =
+    warmth || sheltered
+      ? 0
+      : (severity + Math.max(0, -degrees - 24) * 0.009) *
+        (w.day === 1 ? 0.5 : 1);
   const harm =
+    exposure +
     (p.hunger > 80 ? 0.65 : 0) +
     (p.warmth < 24 ? 1.15 : 0) +
     (p.fatigue >= 98 ? 0.5 : 0) +

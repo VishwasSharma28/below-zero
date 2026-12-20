@@ -100,10 +100,29 @@ try {
   await p.keyboard.press("3");
   await p.keyboard.press("t");
   await p.getByLabel("Dispatch agent").selectOption("4");
+  assert.equal(await p.getByRole("button", { name: /^Chop / }).count(), 0);
+  await p.getByLabel("Dispatch agent").selectOption("2");
   await p.getByRole("button", { name: /^Chop / }).click();
   assert.equal((await state()).selected, 2);
-  assert.equal((await state()).crew[4].task, "Chop");
-  await order(4, "Hunt");
+  assert.equal((await state()).crew[2].task, "Chop");
+  await p.keyboard.press("4");
+  await p.keyboard.press("t");
+  assert.equal(await p.getByRole("button", { name: /^Hunt / }).count(), 0);
+  assert(
+    await p
+      .getByRole("button", { name: /^Sleep in sleeping quarters/ })
+      .isDisabled(),
+  );
+  await p.getByRole("button", { name: /^Sleep 500s/ }).click();
+  await p.waitForTimeout(380);
+  await shot("below-sleep");
+  await p.keyboard.press("j");
+  await p.getByText("Field journal").waitFor();
+  await p.keyboard.press("Escape");
+  for (const rate of [3, 8, 1]) {
+    await p.getByTitle("Time speed").click();
+    assert((await p.getByTitle("Time speed").innerText()).includes(rate + "×"));
+  }
   await p.getByTitle("Time speed").click();
   await p.getByTitle("Time speed").click();
   await p.waitForFunction(

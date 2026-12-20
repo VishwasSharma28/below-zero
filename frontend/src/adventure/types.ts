@@ -30,6 +30,14 @@ export type Person = Walker & {
   wear?: number;
   spark?: number;
   site?: Point;
+  visit?: {
+    building: "cabin" | "workshop";
+    phase: "approach" | "enter" | "inside" | "exit" | "return";
+    elapsed: number;
+    destination: Point;
+    fetch: boolean;
+  };
+
   role: string;
   trait: string;
   health: number;
@@ -71,6 +79,13 @@ export type World = {
   coordinated?: number;
   buildVersion?: number;
   seed: number;
+  front?: {
+    day: number;
+    period: number;
+    sky: "Snowfall" | "Clear" | "Deep freeze" | "Blizzard";
+    offset: number;
+  };
+  hunt?: Item;
   difficulty: Mode;
   day: number;
   minute: number;

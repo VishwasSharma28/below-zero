@@ -458,7 +458,7 @@ function HUD() {
           <div className="roster">
             {w.crew.map((c, i) => (
               <button
-                title={c.name + " · " + timer(c)}
+                title={c.name + " · " + (c.health ? timer(c) : "Lost")}
                 aria-label={c.name}
                 className={i === w.selected ? "chosen" : ""}
                 key={c.id}
@@ -466,7 +466,7 @@ function HUD() {
                 onClick={() => switchTo(i)}
               >
                 <Portrait i={i} />
-                <b>{i + 1}</b>
+                <b>{c.health ? i + 1 : "X"}</b>
                 <i style={{ width: c.health + "%" }} />
               </button>
             ))}
@@ -512,7 +512,7 @@ function HUD() {
                   ? "Heading to checkpoint"
                   : "Deliver to checkpoint"
                 : b
-                  ? b.kind === "tree"
+                  ? b.kind === "tree" || b.kind === "pine"
                     ? "Chop pine"
                     : b.label
                   : "Interact"}
@@ -748,10 +748,16 @@ function Panel() {
                   onClick={() => command(p, n)}
                 >
                   <strong>
-                    {n} {j.minutes ? seconds(n) + "s" : ""}
+                    {n}{" "}
+                    {j.minutes
+                      ? (n === "Hunt" && w.hunt?.load ? 1.5 : seconds(n)) + "s"
+                      : ""}
                   </strong>
                   <small>
-                    {j.effect} {costText(n)} {reason && " · " + reason}
+                    {n === "Hunt" && w.hunt?.load && !w.hunt.gone
+                      ? "Recover " + w.hunt.load.qty + " food"
+                      : j.effect}{" "}
+                    {costText(n)} {reason && " · " + reason}
                   </small>
                 </button>
               );
@@ -785,7 +791,10 @@ function Panel() {
             "bunks",
             "tower",
           ]
-            .map((id) => (w.flags[id] ? "✓ " : "○ ") + landmark(id).label)
+            .map(
+              (id) =>
+                (w.flags[id] ? "✓ " : "○ ") + (landmark(id)?.label ?? "Turret"),
+            )
             .join(" · ")}
         </p>
         {w.log.map((line, i) => (
@@ -805,16 +814,17 @@ function Panel() {
           stranger. Use + and − to zoom.
         </p>
         <p>
-          1–5 switch survivors. T assigns work. Have Noah (5) gather Logs, Light
-          fire, Chop and Mine. Build Bunks, then a Workshop. Marcus (1) makes a
-          fishing rod and weapons. Elena (2) needs medicine. Victor (3)
-          dispatches the team. Sofia (4) hunts and explores.
+          1–5 switch survivors. T assigns work. Victor (3) hunts, chops and
+          mines. Noah (5) builds and crafts. Marcus (1) makes equipment. Elena
+          (2) treats injuries. Sofia (4) discovers locations. Anyone can collect
+          loose supplies.
         </p>
         <p>
-          Press I for shared inventory. Fill water at the ice hole. Send each
-          survivor to sleep at dusk. Use E with cargo to resume delivery. F
-          defends and H hides beside a building. Follow the boot prints north. J
-          opens your journal. P pauses, Esc saves and opens the menu.
+          Press I for shared inventory. Fill water at the ice hole. Sleep rests
+          in place. Choose Sleep in sleeping quarters for better recovery. Use E
+          with cargo to resume delivery. F defends and H hides beside a
+          building. Follow the boot prints north. J opens your journal. P
+          pauses, Esc saves and opens the menu.
         </p>
       </Modal>
     );

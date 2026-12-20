@@ -27,6 +27,11 @@ const output = await build({
             "npcs",
             "logistics",
             "types",
+            "jobs",
+            "weather",
+            "clock",
+            "resources",
+            "wildlife",
           ]
             .map(
               (n) =>
@@ -40,6 +45,13 @@ const output = await build({
 });
 const {
   create,
+  quarters,
+  rates,
+  needs,
+  updateWeather,
+  weather,
+  rollHunt,
+  allowed,
   hydrate,
   tick,
   select,
@@ -69,12 +81,12 @@ delete old.buildVersion;
 delete old.checkpoints;
 delete old.defenses;
 old.crew.forEach((p) => delete p.id);
-old.crew[2].task = "Chop";
+old.crew[2].task = "Explore";
 old.crew[4].cargo = { kind: "wood", qty: 8 };
 old.crew[4].task = "Logs";
 hydrate(old);
 assert.equal(old.crew[2].task, "Idle");
-assert.equal(old.crew[2].role, "Manager");
+assert.equal(old.crew[2].role, "Hunter Gatherer");
 assert.equal(old.crew[4].task, "Deliver");
 run(old, 8);
 assert.equal(old.stock.wood, 8);
@@ -105,7 +117,16 @@ function finish(w, p, job, item) {
   assert.equal(p.task, "Idle", job);
 }
 assert(w.flags.cabin && w.checkpoints.length === 7);
-assert(!assign(w, victor, "Chop"));
+assert(!assign(w, noah, "Chop"));
+assert(!assign(w, sofia, "Hunt"));
+assert(
+  allowed(victor, "Hunt") && allowed(victor, "Mine") && allowed(victor, "Chop"),
+);
+assert(allowed(noah, "Parts") && allowed(sofia, "Explore"));
+for (const c of w.crew)
+  for (const job of ["Logs", "Pick up", "Forage", "Supplies"])
+    assert(allowed(c, job));
+assert.deepEqual(rates, [1, 3, 8]);
 noah.name = "Ash";
 finish(w, noah, "Logs");
 assert.equal(w.stock.wood, 9);
@@ -119,16 +140,17 @@ finish(
 );
 assert.equal(w.stock.medicine, 4);
 elena.health = 40;
+Object.assign(elena, { x: 31, y: 28 });
 finish(w, elena, "Self care");
 assert.equal(elena.health, 75);
 assert.equal(w.stock.medicine, 3);
-assert(assign(w, noah, "Chop"));
-for (let i = 0; i < 1500 && !noah.cargo; i++) tick(w, 1 / 30, idle);
-assert(noah.cargo);
-select(w, 4);
+assert(assign(w, victor, "Chop"));
+for (let i = 0; i < 1500 && !victor.cargo; i++) tick(w, 1 / 30, idle);
+assert(victor.cargo);
+select(w, 2);
 tick(w, 1 / 30, new Set(["d"]));
-assert(noah.cargo && noah.task === "Idle");
-assert(assign(w, noah, "Deliver"));
+assert(victor.cargo && victor.task === "Idle");
+assert(assign(w, victor, "Deliver"));
 const replay = JSON.parse(JSON.stringify(w));
 run(w, 20);
 run(replay, 20);
@@ -136,12 +158,12 @@ assert.deepEqual(
   JSON.parse(JSON.stringify(w)),
   JSON.parse(JSON.stringify(replay)),
 );
-assert(!noah.cargo && w.stock.wood >= 22);
-finish(w, noah, "Mine");
+assert(!victor.cargo && w.stock.wood >= 22);
+finish(w, victor, "Mine");
 finish(w, noah, "Workshop");
-assert(!assign(w, sofia, "Fish"));
+assert(!assign(w, victor, "Fish"));
 finish(w, marcus, "Rod");
-finish(w, sofia, "Fish");
+finish(w, victor, "Fish");
 assert(w.stock.food >= 16);
 finish(w, victor, "Water");
 assert(w.stock.water >= 18);
@@ -172,7 +194,7 @@ Object.assign(defense.stock, {
   food: 45,
   medicine: 9,
 });
-const [eng, doc, manager, scout, builder] = defense.crew;
+const [eng, , , scout, builder] = defense.crew;
 eng.recipient = 3;
 for (const job of ["Rifle", "Bow", "Armour", "Arrows", "Rounds"])
   finish(defense, eng, job);
@@ -205,7 +227,7 @@ tick(fight, 1 / 30, idle);
 assert(fight.crew.every((p) => p.cool > 0));
 assert.equal(fight.ammo, 0);
 const logistics = create("Normal", 34);
-const [tech, med, supervisor, guide, producer] = logistics.crew;
+const [tech, , supervisor, , producer] = logistics.crew;
 producer.cargo = { kind: "iron", qty: 6 };
 producer.health = 0;
 finish(logistics, supervisor, "Recover");
@@ -219,6 +241,132 @@ assign(
 );
 run(logistics, 4);
 assert(logistics.stock.food > 0 && !tech.cargo);
+const beds = create("Normal", 55);
+const sleeper = beds.crew[1];
+assert(!assign(beds, sleeper, quarters));
+beds.flags.bunks = true;
+sleeper.x = 28.23;
+sleeper.y = 31.24;
+sleeper.fatigue = 75;
+assert(assign(beds, sleeper, "Sleep"));
+run(beds, 30);
+assert.equal(sleeper.x, 28.23);
+assert.equal(sleeper.y, 31.24);
+assert.equal(sleeper.target, "ground");
+const ground = sleeper.fatigue;
+sleeper.fatigue = 75;
+assert(assign(beds, sleeper, quarters));
+run(beds, 30);
+assert.equal(sleeper.target, "bunks");
+assert(dist(sleeper, landmark("bunks")) < 2);
+assert(sleeper.fatigue < ground - 4);
+const blizzard = create("Normal", 45);
+blizzard.day = 6;
+blizzard.heat = true;
+const [outside, inside] = blizzard.crew;
+Object.assign(outside, { x: 41, y: 31 });
+Object.assign(inside, { x: 31, y: 28 });
+needs(blizzard, outside, 10);
+needs(blizzard, inside, 10);
+assert(outside.health < inside.health && outside.warmth < inside.warmth);
+const skies = new Set(),
+  positions = new Set(),
+  encounters = new Set();
+const track = create("Normal", 14);
+for (let i = 0; i < 30; i++) {
+  const oldSpot = track.hunt;
+  rollHunt(track);
+  assert(dist(oldSpot, track.hunt) >= 6);
+  positions.add(track.hunt.x + "," + track.hunt.y);
+  encounters.add(track.hunt.kind);
+  track.minute = (i % 8) * 180;
+  updateWeather(track);
+  skies.add(weather(track));
+}
+assert(skies.size >= 2 && positions.size > 15 && encounters.size === 2);
+track.crew[3].health = 0;
+finish(track, track.crew[2], "Hunt");
+assert(track.stock.food >= 16 && track.hunt.gone);
+const visit = create("Normal", 10);
+Object.assign(visit.flags, { workshop: true, fire: true });
+Object.assign(visit.stock, { wood: 20, food: 6, iron: 10 });
+for (const [c, job, place] of [
+  [visit.crew[4], "Parts", "workshop"],
+  [visit.crew[2], "Coordinate", "cabin"],
+]) {
+  const origin = { x: c.x, y: c.y };
+  assert(assign(visit, c, job));
+  const phases = new Set();
+  for (let i = 0; i < 1500 && c.task !== "Idle"; i++) {
+    tick(visit, 1 / 30, idle);
+    if (c.visit) {
+      assert.equal(c.visit.building, place);
+      phases.add(c.visit.phase);
+      if (c.visit.phase === "inside") {
+        assert.equal(c.x, landmark(place).x);
+        assert.equal(c.y, landmark(place).y + 1);
+      }
+    }
+    assert.notEqual(c.action, "Repair");
+  }
+  assert.deepEqual(
+    [...phases],
+    ["approach", "enter", "inside", "exit", "return"],
+  );
+  assert(dist(origin, c) < 0.1);
+}
+assert.equal(visit.stock.parts, 2);
+assert(visit.coordinated > 0);
+console.log(
+  "Passed sleep choices, exposure, weather, randomized encounters, retrieval routes and speed limits",
+);
+const fetching = create("Normal", 5);
+const maker = fetching.crew[0];
+fetching.flags.workshop = true;
+Object.assign(fetching.stock, { iron: 7, parts: 1 });
+assert(assign(fetching, maker, "Generator"));
+for (let i = 0; i < 600 && maker.visit?.phase !== "inside"; i++)
+  tick(fetching, 1 / 30, idle);
+assert.equal(maker.visit?.phase, "inside");
+assert.equal(maker.visit.building, "workshop");
+assert.equal(maker.action, "Collect");
+assert.equal(fetching.stock.parts, 1);
+const midway = hydrate(JSON.parse(JSON.stringify(fetching)));
+run(fetching, 60);
+run(midway, 60);
+assert(fetching.flags.generator && midway.flags.generator);
+assert.equal(midway.stock.parts, 0);
+assert.deepEqual(
+  JSON.parse(JSON.stringify(fetching)),
+  JSON.parse(JSON.stringify(midway)),
+);
+const previous = create("Normal", 3);
+previous.buildVersion = 2;
+previous.crew[2].role = "Manager";
+previous.crew[3].task = "Hunt";
+previous.crew[3].action = "Hunt";
+previous.crew[3].target = "goat";
+delete previous.hunt;
+hydrate(previous);
+assert.equal(previous.crew[2].role, "Hunter Gatherer");
+assert.equal(previous.crew[3].task, "Idle");
+assert(previous.hunt);
+for (const i of [0, 1, 2, 3, 4]) {
+  const camp = create("Easy", 11);
+  const person = camp.crew[i];
+  finish(camp, person, "Logs");
+  finish(
+    camp,
+    person,
+    "Pick up",
+    camp.items.find((item) => item.id === "aid"),
+  );
+  assert.equal(camp.stock.wood, 9);
+  assert.equal(camp.stock.medicine, 4);
+}
+console.log(
+  "Passed saved workshop collection, role migration and shared pickup access",
+);
 const clock = create("Normal", 44);
 run(clock, 600);
 assert.equal(clock.minute, 720);
@@ -243,25 +391,29 @@ function campaign(mode, seed, plan) {
       const f = g.flags,
         r = g.stock;
       if (g.minute >= 790 && slept !== g.day) {
-        for (const p of g.crew) if (p.health) assign(g, p, "Sleep");
+        for (const p of g.crew)
+          if (p.health) assign(g, p, f.bunks ? quarters : "Sleep");
         slept = g.day;
       }
       if (slept !== g.day) {
         if (!f.logs1 && g.day === 1) order(n, "Logs");
         else if (!f.fire) order(n, "Light fire");
-        else if (r.wood < 22) order(n, "Chop");
-        else if (!f.bunks) order(n, "Bunks");
-        else if (r.iron < 8) order(n, "Mine");
-        else if (!f.workshop) order(n, "Workshop");
-        else if (!f.gate) order(n, "Palisade");
-        else if (!f.clinic) order(n, "Clinic");
-        if (r.water < 15) order(v, "Water");
-        else if (!r.medicine) order(v, "Supplies");
-        else if (dist(v, landmark("fire")) > 3 && f.fire) order(v, "Warm up");
-        if (!f["hunt" + g.day]) order(s, "Hunt");
-        else if (s.warmth < 55 || (f.north && dist(s, landmark("fire")) > 3))
+        else if (!f.bunks && r.wood >= 11) order(n, "Bunks");
+        else if (!f.workshop && r.wood >= 11 && r.iron >= 3)
+          order(n, "Workshop");
+        else if (!f.gate && r.wood >= 13) order(n, "Palisade");
+        else if (!f.clinic && r.wood >= 11 && r.iron >= 2) order(n, "Clinic");
+        if (r.wood < 17) order(v, "Chop");
+        else if (!f["hunt" + g.day]) order(v, "Hunt");
+        else if (r.iron < 8) order(v, "Mine");
+        if (r.water < 15) order(e, "Water");
+        else if (!r.medicine) order(e, "Supplies");
+        else if (dist(e, landmark("fire")) > 3 && f.fire) order(e, "Warm up");
+        if (s.warmth < 55 || (f.north && dist(s, landmark("fire")) > 3))
           order(s, "Warm up");
         else if (!f.north) order(s, "Explore");
+        for (const person of [n, m, v])
+          if (f.fire && person.warmth < 60) order(person, "Warm up");
         if (f.workshop && g.ammo < 24) order(m, "Rounds");
         else if (f.workshop && !f.heater) order(m, "Heater");
         if (g.crew.some((p) => p.health && p.health < 64)) order(e, "Treat");

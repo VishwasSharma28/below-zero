@@ -49,7 +49,7 @@ put("watch", "Watchtower", 22, 35);
 put("gate", "Palisade", 40, 33);
 // Defenses occupy player-selected cells.
 put("iron", "Iron seam", 21, 31, "ore");
-put("goat", "Mountain goat", 20, 27, "goat");
+
 put("orchard", "Wild apple tree", 35, 35, "orchard");
 put("fruit", "Wild apples", 34, 34, "apple", { kind: "food", qty: 10 });
 put("aid", "Field kit", 26, 32, "crate", { kind: "medicine", qty: 4 });
@@ -156,7 +156,9 @@ for (const [x, y] of [
   put("light" + index({ x, y }), "Lantern", x, y, "lamp");
   conditional.set(y * W + x, "generator");
 }
-export const forest = base.filter((b) => b.kind === "tree");
+export const forest = base.filter(
+  (b) => b.kind === "tree" || b.kind === "pine",
+);
 export const landmark = (id: string) => base.find((b) => b.id === id)!;
 export function lookup(w: World, id: string) {
   return (

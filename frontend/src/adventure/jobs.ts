@@ -139,17 +139,21 @@ job(
   { medicine: 2 },
   ["clinic"],
 );
-job("Logs", "Noah", "", 2, "Collect 9 wood");
+job("Logs", "", "", 2, "Collect 9 wood");
 job("Recover", "Victor", "", 2, "Retrieve a lost agent’s load");
-job("Chop", "Noah", "", 60, "Fell pine · 18 wood");
-job("Mine", "Noah", "iron", 75, "Extract 9 iron");
-job("Forage", "Sofia", "", 2, "Collect nearest food");
-job("Supplies", "Victor", "", 2, "Find fuel, medicine or parts");
-job("Fish", "Sofia", "pier", 75, "Catch 16 food");
-job("Hunt", "Sofia", "goat", 85, "Track goat · 22 food");
+job("Chop", "Victor", "", 60, "Fell pine · 18 wood");
+job("Mine", "Victor", "iron", 75, "Extract 9 iron");
+job("Forage", "", "", 2, "Collect nearest food");
+job("Supplies", "", "", 2, "Find fuel, medicine or parts");
+job("Fish", "Victor", "pier", 75, "Catch 16 food");
+job("Hunt", "Victor", "", 85, "Track game or recover meat");
 job("Explore", "Sofia", "", 40, "Inspect next signal clue");
-job("Watch", "Sofia", "watch", 420, "Guard camp");
-job("Sleep", "", "bunks", 600, "Bedroll without bunks");
+job("Watch", "Victor", "watch", 420, "Guard camp");
+export const quarters = "Sleep in sleeping quarters";
+job("Sleep", "", "", 600, "Rest here · limited recovery");
+job(quarters, "", "bunks", 600, "Travel to a bed · full recovery", {}, [
+  "bunks",
+]);
 job("Warm up", "", "fire", 35, "Recover by fire", {}, ["fire"]);
 job("Idle", "", "", 0, "Stop and keep cargo");
 job("Self care", "Elena", "", 5, "Bandage yourself +35", { medicine: 1 });
@@ -196,11 +200,19 @@ export const sites = new Set(
 );
 export function allowed(p: Person, name: string) {
   const j = jobs[name];
-  return !!j && (!j.who || p.id === j.who);
+  return (
+    !!j &&
+    (!j.who ||
+      p.id === j.who ||
+      (p.id === "Noah" && ["Parts", "Bow", "Arrows", "Rod"].includes(name)))
+  );
 }
 export function blocked(w: World, p: Person, name: string) {
   const j = jobs[name];
-  if (!allowed(p, name)) return "Requires " + j?.who;
+  if (!allowed(p, name))
+    return (
+      "Requires " + (w.crew.find((c) => c.id === j?.who)?.role ?? "specialist")
+    );
   if (!p.health) return "Lost";
   if (name === "Warm up" && !w.heat) return "Fire out";
   if (name === "Light fire" && w.heat) return "Already lit";
@@ -220,7 +232,8 @@ export function blocked(w: World, p: Person, name: string) {
   if (j.build && name !== "Turret" && w.flags[j.site]) return "Built";
   if (name === "Repair" && !w.flags.broken) return "No damage";
   if (name === "Generator" && w.flags.broken) return "Use Repair";
-  if (name === "Hunt" && w.flags["hunt" + w.day]) return "Returns tomorrow";
+  if (name === "Hunt" && (!w.hunt || w.hunt.gone || w.flags["hunt" + w.day]))
+    return "Returns tomorrow";
   if (name === "Logs" && w.flags["logs" + w.day]) return "Returns tomorrow";
   const missing = j.needs.find((id) => !w.flags[id]);
   if (missing) return "Requires " + landmark(missing).label;
@@ -234,6 +247,15 @@ export const costText = (name: string) =>
     .join(" · ");
 export function timer(p: Person) {
   if (p.rest > 0) return "Break · " + Math.ceil(p.rest) + "s";
+  if (p.visit) {
+    const v = p.visit;
+    if (v.phase === "return" || v.phase === "exit")
+      return "Returning · " + p.task;
+    if (v.fetch || v.phase !== "inside")
+      return v.building === "workshop"
+        ? "Collecting parts"
+        : "Collecting supplies";
+  }
   if (!p.duration) return p.action;
   return (
     (p.path.length ? "Travel → " : "") +
@@ -248,6 +270,6 @@ export function seconds(name: string) {
   const j = jobs[name];
   if (["Logs", "Pick up", "Supplies", "Recover", "Forage"].includes(name))
     return 1.5;
-  if (["Sleep", "Watch"].includes(name)) return j.minutes / 1.2;
+  if (["Sleep", quarters, "Watch"].includes(name)) return j.minutes / 1.2;
   return Math.max(2, Math.round(j.minutes / 3));
 }

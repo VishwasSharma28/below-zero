@@ -14,9 +14,10 @@ import { route, follow } from "./navigation";
 import { add } from "./resources";
 import { clues } from "./story";
 import { deliver, unload } from "./logistics";
-import { jobs, blocked, sites, seconds } from "./jobs";
+import { jobs, blocked, sites, seconds, quarters } from "./jobs";
 
 export function clear(p: Person) {
+  p.visit = undefined;
   p.target = "";
   p.site = undefined;
   p.task = p.action = "Idle";
@@ -89,16 +90,24 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
     id = target.id;
   }
   if (name === "Sleep") {
-    if (!w.flags.bunks) {
-      dest = { x: Math.round(p.x), y: Math.round(p.y) };
-      id = "ground";
-    } else
-      dest = {
-        x: 24 + w.crew.indexOf(p),
-        y: [0, 4].includes(w.crew.indexOf(p)) ? 37 : 38,
-      };
+    clear(p);
+    p.task = p.action = "Sleep";
+    p.duration = seconds(name);
+    p.target = "ground";
+    log(w, p.name + " · sleeping here");
+    return true;
   }
-
+  if (name === quarters)
+    dest = {
+      x: 24 + w.crew.indexOf(p),
+      y: [0, 4].includes(w.crew.indexOf(p)) ? 37 : 38,
+    };
+  if (name === "Hunt") {
+    const prey = w.hunt;
+    if (!prey || prey.gone) return fail("No fresh tracks today");
+    dest = prey;
+    id = prey.id;
+  }
   if (name === "Warm up") dest = { x: 30 + w.crew.indexOf(p), y: 33 };
   if (name === "Explore" && !item) {
     id = Object.keys(clues).find((k) => !w.flags[k]) ?? "";
@@ -122,7 +131,7 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
       item ??
       closest(
         p,
-        w.items.filter(
+        [...w.items, ...(w.hunt?.load ? [w.hunt] : [])].filter(
           (t) =>
             !t.gone &&
             t.load &&
@@ -138,22 +147,42 @@ export function assign(w: World, p: Person, name: string, item?: Item) {
     id = found?.id;
   }
   if (!dest || !id) return fail("No available target");
+  const fetch = j.build && !!(j.cost.parts || j.cost.wood);
+  const building = fetch
+    ? j.cost.parts
+      ? "workshop"
+      : "cabin"
+    : j.site === "cabin" || (!j.build && j.site === "workshop")
+      ? j.site
+      : undefined;
+  const door = building ? landmark(building) : undefined;
+  const destination = fetch ? { x: dest.x, y: dest.y } : { x: p.x, y: p.y };
+  const action =
+    name === quarters
+      ? "Sleep"
+      : j.build
+        ? "Repair"
+        : name === "Explore"
+          ? "Inspect"
+          : name;
+  const workTime = name === "Hunt" && w.hunt?.load ? 1.5 : seconds(name);
   if (
     !start(
       w,
       p,
-      dest,
+      door ? { x: door.x, y: door.y + 1 } : dest,
       id,
-      j.build ? "Repair" : name === "Explore" ? "Inspect" : name,
-      seconds(name),
-      name === "Sleep" || name === "Warm up" ? 0 : 1.4,
+      building ? "Collect" : action,
+      workTime,
+      door || name === quarters || name === "Warm up" ? 0 : 1.4,
     )
   )
     return fail("Route blocked");
-
+  if (building)
+    p.visit = { building, phase: "approach", elapsed: 0, destination, fetch };
   if (name === "Trap" || name === "Turret") p.site = { x: dest.x, y: dest.y };
   p.task = name;
-  log(w, p.name + " → " + name + " · " + seconds(name) + "s");
+  log(w, p.name + " → " + name + " · " + workTime + "s");
   return true;
 }
 export function useItem(w: World, p: Person, b: Item) {
@@ -161,9 +190,7 @@ export function useItem(w: World, p: Person, b: Item) {
     assign(
       w,
       p,
-      p.id === "Noah" && b.load.kind === "wood" && !w.flags["logs" + w.day]
-        ? "Logs"
-        : "Pick up",
+      b.load.kind === "wood" && !w.flags["logs" + w.day] ? "Logs" : "Pick up",
       b,
     );
     return;
@@ -177,7 +204,7 @@ export function useItem(w: World, p: Person, b: Item) {
     return;
   }
   if (b.id === "pier") {
-    assign(w, p, p.id === "Sofia" && w.flags.rod ? "Fish" : "Water");
+    assign(w, p, p.id === "Victor" && w.flags.rod ? "Fish" : "Water");
     return;
   }
   const name = sites.has(b.id)
@@ -185,7 +212,7 @@ export function useItem(w: World, p: Person, b: Item) {
       ? (
           {
             fire: "Warm up",
-            bunks: "Sleep",
+            bunks: quarters,
             clinic: "Surgery",
             watch: "Watch",
           } as Record<string, string>
@@ -196,10 +223,13 @@ export function useItem(w: World, p: Person, b: Item) {
     : clues[b.id]
       ? "Explore"
       : (
-          { tree: "Chop", pier: "Fish", goat: "Hunt", ore: "Mine" } as Record<
-            string,
-            string
-          >
+          {
+            pine: "Chop",
+            tree: "Chop",
+            pier: "Fish",
+            goat: "Hunt",
+            ore: "Mine",
+          } as Record<string, string>
         )[b.kind];
   if (name) assign(w, p, name, b);
   else log(w, b.label + " · open T for available work");
@@ -230,6 +260,50 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     return;
   }
   if (p.action === "Walk") return clear(p);
+  // The front step stays navigable. The renderer moves the sprite through
+  // the doorway while the job is inside, without opening up solid walls.
+  const v = p.visit;
+  if (v) {
+    v.elapsed += dt;
+    if (v.phase === "approach") {
+      v.phase = "enter";
+      v.elapsed = 0;
+      p.face = 3;
+      return;
+    }
+    if (v.phase === "enter") {
+      if (v.elapsed < 0.45) return;
+      v.phase = "inside";
+      v.elapsed = 0;
+    }
+    if (v.phase === "inside" && v.fetch) {
+      if (v.elapsed < 1.5) return;
+      fx.sound("pickup", p);
+      v.phase = "exit";
+      v.elapsed = 0;
+    }
+    if (v.phase === "exit") {
+      if (v.elapsed < 0.45) return;
+      v.phase = "return";
+      p.face = 0;
+      const end = {
+        x: Math.round(v.destination.x),
+        y: Math.round(v.destination.y),
+      };
+      p.path = route(p, end, v.fetch ? 1.4 : 0, w);
+      if (!v.fetch && p.path.length && dist(v.destination, end) > 0.001)
+        p.path.push(v.destination);
+      if (!p.path.length && dist(p, end) > 1.5)
+        return stop("Return route blocked");
+      p.action = "Return";
+      return;
+    }
+    if (v.phase === "return") {
+      p.visit = undefined;
+      if (!v.fetch) return stop(name + " complete");
+      p.action = "Repair";
+    }
+  }
   if (name === "Deliver") {
     if (unload(w, p, fx)) clear(p);
     else if (!deliver(w, p)) clear(p);
@@ -239,7 +313,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
   if (!j) return clear(p);
   if (
     p.duration > 3 &&
-    name !== "Sleep" &&
+    p.action !== "Sleep" &&
     name !== "Warm up" &&
     p.fatigue > 72 &&
     !p.tookBreak
@@ -250,7 +324,7 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     return;
   }
   const before = p.progress;
-  const work = !["Sleep", "Watch", "Warm up"].includes(name);
+  const work = !["Sleep", quarters, "Watch", "Warm up"].includes(name);
   p.progress += dt * (work && w.coordinated ? 1.35 : 1);
   if (
     work &&
@@ -262,7 +336,8 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
     else if (name === "Surgery" || name === "Medical kit") {
       if (beat % 3 === 0) fx.sound("surgery", p);
     } else if (
-      (p.id === "Marcus" && !["Water", "Pick up"].includes(name)) ||
+      jobs[name].site === "workshop" ||
+      name === "Repair" ||
       name === "Mine"
     ) {
       fx.sound(beat % 2 ? "forge" : "repair", p);
@@ -373,9 +448,18 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
         fx.sound("fall", p);
         w.flags["cut" + p.target] = true;
         return harvest("wood", 18);
-      case "Hunt":
-        w.flags["hunt" + w.day] = true;
+      case "Hunt": {
+        const prey = w.hunt;
+        if (!prey || prey.id !== p.target || prey.gone)
+          return stop("Trail ended");
+        w.flags["hunt" + w.day] = prey.gone = true;
+        if (prey.load) {
+          add(w, "food", prey.load.qty);
+          fx.sound("pickup", p);
+          return stop("Recovered " + prey.load.qty + " food");
+        }
         return harvest("food", 22);
+      }
       case "Fish":
         return harvest("food", 16);
       case "Mine":
@@ -385,9 +469,10 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
 
       case "Forage":
       case "Supplies": {
-        const b = lookup(w, p.target);
-        if (!b?.load) return stop("Already taken");
+        const b = w.hunt?.id === p.target ? w.hunt : lookup(w, p.target);
+        if (!b?.load || b.gone) return stop("Already taken");
         b.gone = true;
+        if (b === w.hunt) w.flags["hunt" + w.day] = true;
         if (name === "Logs") w.flags["logs" + w.day] = true;
         if (b.id.startsWith("boost")) {
           w.boost = 180;
@@ -399,6 +484,13 @@ export function worker(w: World, p: Person, dt: number, fx: Effects) {
         return stop("Collected " + amount + " " + b.load.kind);
       }
     }
+  if (v?.phase === "inside") {
+    v.phase = "exit";
+    v.elapsed = 0;
+    p.action = "Collect";
+    fx.sound("pickup", p);
+    return;
+  }
   fx.sound(
     j.build || name === "Trap"
       ? "place"

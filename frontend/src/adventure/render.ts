@@ -40,16 +40,23 @@ import { guests } from "./npcs";
 const npcs = ["ivan", "aya", "ren"];
 function mood(p: Person): Mood {
   if (!p.health) return "sleep";
+  if (p.action === "Sleep" && !p.path.length) return "sleep";
   if (p.cargo && (p.moving || p.task === "Idle" || p.task === "Deliver"))
     return "carry";
+  if (p.visit) return p.moving ? "walk" : "pick";
   if (p.moving) return "walk";
   if (p.path.length || p.rest) return "idle";
   if (["Self care", "Surgery", "Treat"].includes(p.action)) return "heal";
   if (["Repair", "Chop", "Assist", "Fish"].includes(p.action) || p.cool > 0.42)
     return "tool";
-  if (p.action === "Sleep") return "sleep";
+
   if (p.action === "Warm up") return "sit";
-  if (["Inspect", "Get tools", "Collect"].includes(p.action)) return "pick";
+  if (
+    ["Inspect", "Collect", "Pick up", "Logs", "Forage", "Supplies"].includes(
+      p.action,
+    )
+  )
+    return "pick";
   return p.progress ? "tool" : "idle";
 }
 type Track = Point & { born: number; animal: boolean };
@@ -132,6 +139,7 @@ export class View {
     for (const b of [
       ...base.filter((b) => b.kind !== "npc"),
       ...w.items,
+      ...(w.hunt ? [w.hunt] : []),
       ...w.checkpoints,
       ...w.defenses,
       ...guests(w),
@@ -139,8 +147,7 @@ export class View {
       if (
         !menu &&
         ((b.kind === "fence" && !w.flags.gate) ||
-          (b.kind === "lamp" && !w.flags.generator) ||
-          (b.id === "goat" && w.flags["hunt" + w.day]))
+          (b.kind === "lamp" && !w.flags.generator))
       )
         continue;
       if (!within(b) || b.gone || (b.load && base.includes(b))) continue;
@@ -221,7 +228,7 @@ export class View {
             );
           } else {
             if (
-              b.kind === "tree" &&
+              (b.kind === "tree" || b.kind === "pine") &&
               w.crew.some(
                 (s) => s.action === "Chop" && s.target === b.id && s.progress,
               )
@@ -288,7 +295,24 @@ export class View {
             oval(c, x, y, 8, 3, "#487999");
           }
           const action = mood(s);
-          c.globalAlpha = s.hidden ? 0.45 : 1;
+          const visit = s.health ? s.visit : undefined;
+          const depth =
+            visit?.phase === "enter"
+              ? visit.elapsed / 0.45
+              : visit?.phase === "exit"
+                ? 1 - visit.elapsed / 0.45
+                : visit?.phase === "inside"
+                  ? 1
+                  : 0;
+          if (depth > 0) {
+            box(c, x - 7, y - T - 21, 15, 22, "#392c27");
+            box(c, x - 6, y - T - 20, 13, 20, "#d9843b");
+            box(c, x - 5, y - T - 19, 11, 19, "#ffce78");
+            if (visit?.phase === "inside")
+              label(c, visit.fetch ? "Collecting" : s.task, x, y - 40, gold);
+          }
+          c.globalAlpha = s.hidden ? 0.45 : Math.max(0, 1 - depth);
+
           sprite(
             c,
             this.sheet,
@@ -297,10 +321,47 @@ export class View {
             action,
             Math.floor(t * (s.moving ? 10 : action === "idle" ? 2 : 7) + i) % 4,
             x,
-            y,
+            y -
+              Math.round(depth * T) -
+              (s.health && action === "sleep"
+                ? Math.round(Math.sin(t * 2))
+                : 0),
           );
           c.globalAlpha = 1;
-          if (s.health && action !== "sleep") {
+          if (!s.health) {
+            label(c, "X", x, y - 16, "#ff695e");
+            return;
+          }
+          if (action === "sleep") {
+            c.save();
+            c.font = "bold 8px monospace";
+            c.textAlign = "center";
+            for (let i = 0; i < 3; i++) {
+              const lift = t * 2.1 + i * 0.75;
+              const zx = x + 4 + i * 6,
+                zy = y - 13 - i * 4 - Math.round(Math.sin(lift) * 1.6);
+              c.globalAlpha = 0.86 + 0.14 * Math.sin(lift);
+              c.fillStyle = ink;
+              c.fillText("Z", zx + 1, zy + 1);
+              c.fillStyle = ice;
+              c.fillText("Z", zx, zy);
+            }
+            c.restore();
+            return;
+          }
+          if (visit?.phase === "return" || visit?.phase === "exit") {
+            box(c, x - 6, y - 13, 13, 10, ink);
+            box(
+              c,
+              x - 5,
+              y - 12,
+              11,
+              8,
+              visit.building === "workshop" ? "#91a6bc" : "#c77b43",
+            );
+            box(c, x - 1, y - 12, 3, 8, gold);
+          }
+          if (!visit) {
             if (s.armour) {
               box(c, x - 5, y - 12, 10, 6, "#455268");
               box(c, x - 4, y - 11, 8, 3, "#bccad5");
@@ -332,7 +393,7 @@ export class View {
               box(c, x + 23, y - 28, 1, 29, ice);
             }
           }
-          if (s.cool > 0.6) {
+          if (s.cool > 0.6 && !visit) {
             box(c, x + 11, y - 21, 7, 2, gold);
             box(c, x + 13, y - 24, 2, 8, gold);
           }
@@ -443,7 +504,8 @@ export function drawMap(c: Pen, w: World) {
     if (visible.has(index(b))) {
       const x = 5 * b.x,
         y = 5 * b.y;
-      if (b.kind === "tree" || b.kind === "pine") box(c, x, y, 4, 4, "#2c6a60");
+      if (!w.flags["cut" + b.id] && (b.kind === "tree" || b.kind === "pine"))
+        box(c, x, y, 4, 4, "#2c6a60");
       if (b.kind === "house" && (!sites.has(b.id) || w.flags[b.id]))
         box(c, x - 4, y - 4, 11, 9, "#854a31");
       if (b.kind === "npc") label(c, b.label, x, y - 5, gold);
@@ -462,7 +524,8 @@ export function drawMap(c: Pen, w: World) {
     ...w.checkpoints,
     ...w.items,
     ...w.defenses,
-    ...base.filter((a) => ["iron", "pier", "orchard", "goat"].includes(a.id)),
+    ...(w.hunt ? [w.hunt] : []),
+    ...base.filter((a) => ["iron", "pier", "orchard"].includes(a.id)),
   ]) {
     if (!visible.has(index(b)) || b.gone) continue;
     const x = b.x * 5,
@@ -472,7 +535,7 @@ export function drawMap(c: Pen, w: World) {
       label(c, "+", x, y + 3);
     } else if (b.load || b.kind === "turret" || b.kind === "trap")
       box(c, x - 2, y - 2, 5, 5, b.load ? "#943999" : "#162d47");
-    else label(c, b.id, x, y - 4, "#ffd56b");
+    else label(c, b.kind === "goat" ? "goat" : b.id, x, y - 4, "#ffd56b");
   }
   for (const b of w.beasts)
     if (visible.has(index(b)))

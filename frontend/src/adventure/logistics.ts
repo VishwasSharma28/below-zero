@@ -1,3 +1,5 @@
+import { rollHunt } from "./wildlife";
+import { updateWeather } from "./weather";
 import {
   type World,
   type Person,
@@ -10,7 +12,7 @@ import {
 import { base, passable, near } from "./geography";
 import { route } from "./navigation";
 import { add } from "./resources";
-import { allowed, seconds } from "./jobs";
+import { allowed, seconds, quarters } from "./jobs";
 
 export function checkpoints(w: World) {
   const points: Item[] = [
@@ -64,6 +66,7 @@ export function deliver(w: World, p: Person) {
     log(w, "No open route. Cargo retained.");
     return false;
   }
+  p.visit = undefined;
   p.task = p.action = "Deliver";
   p.target = target;
   p.path = best;
@@ -98,13 +101,7 @@ export function hydrate(w: World) {
     w.flags.cabin = true;
     w.crew.forEach((p, i) => {
       p.id = ["Marcus", "Elena", "Victor", "Sofia", "Noah"][i];
-      p.role = [
-        "Engineer",
-        "Doctor",
-        "Manager",
-        "Traveller / Scout",
-        "Builder",
-      ][i];
+      p.role = ["Engineer", "Doctor", "Hunter Gatherer", "Scout", "Builder"][i];
       if (!p.health) return;
       if (p.cargo) {
         deliver(w, p);
@@ -128,6 +125,24 @@ export function hydrate(w: World) {
         p.duration = p.progress = 0;
       }
     });
+  }
+  if (w.buildVersion < 3) {
+    w.buildVersion = 3;
+    for (const p of w.crew) {
+      if (p.id === "Victor") p.role = "Hunter Gatherer";
+      if (p.id === "Sofia") p.role = "Scout";
+      if (p.task === "Sleep" && p.target === "bunks") p.task = quarters;
+      if (p.health && !allowed(p, p.task)) {
+        p.task = p.action = "Idle";
+        p.path = [];
+        p.target = "";
+        p.duration = p.progress = p.rest = 0;
+        p.moving = false;
+        log(w, p.name + " needs a new assignment after the role change.");
+      }
+    }
+    if (!w.hunt) rollHunt(w);
+    updateWeather(w);
   }
   return w;
 }

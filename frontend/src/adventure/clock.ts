@@ -13,5 +13,5 @@ export const phase = (w: World) =>
         ? "Evening"
         : "Night";
 export const night = (w: World) => w.minute >= 720;
-export const rates = [1, 3, 8, 24];
+export const rates = [1, 3, 8];
 export const minutesPerSecond = 1.2;
