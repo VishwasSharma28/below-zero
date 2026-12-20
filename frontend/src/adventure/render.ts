@@ -1,0 +1,369 @@
+import { type World, type Point, actor, dist, type Person } from "./types";
+import { base, W, H, area, hash, index } from "./geography";
+import { weather } from "./weather";
+import { known } from "./exploration";
+import { T, scenery, snowfield } from "./scenery";
+import {
+  type Pen,
+  box,
+  oval,
+  ink,
+  gold,
+  ice,
+  atlas,
+  sprite,
+  predator,
+  surface,
+  type Mood,
+} from "./sprites";
+export function label(c: Pen, text: string, x: number, y: number, color = ice) {
+  c.font = "bold 7px monospace";
+  c.textAlign = "center";
+  const len = Math.ceil(c.measureText(text).width / 2);
+  box(c, x - len - 3, y - 7, len * 2 + 6, 10, "#102536dc");
+  c.fillStyle = color;
+  c.fillText(text, x, y);
+}
+function glow(c: Pen, x: number, y: number, r: number, strength: number) {
+  const g = c.createRadialGradient(x, y, 1, x, y, r);
+  g.addColorStop(0, "rgba(255,167,53," + strength + ")");
+  g.addColorStop(0.45, "rgba(255,136,21," + strength * 0.43 + ")");
+  g.addColorStop(1, "rgba(255,145,43,0)");
+  c.save();
+  c.globalCompositeOperation = "screen";
+  c.fillStyle = g;
+  c.fillRect(x - r, y - r, r * 2, r * 2);
+  c.restore();
+}
+const npcs = ["ivan", "aya", "ren"];
+function mood(p: Person): Mood {
+  if (!p.health) return "sleep";
+  if (p.cargo) return "carry";
+  if (p.moving) return "walk";
+  if (p.path.length) return "idle";
+  if (p.action === "Treat") return "heal";
+  if (["Repair", "Chop", "Assist", "Fish"].includes(p.action) || p.cool > 0.42)
+    return "tool";
+  if (p.action === "Sleep") return "sleep";
+  if (p.action === "Warm up") return "sit";
+  if (["Inspect", "Get tools", "Collect"].includes(p.action)) return "pick";
+  return "idle";
+}
+type Track = Point & { born: number; animal: boolean };
+export class View {
+  ground = snowfield();
+  sheet = atlas();
+  c = surface(560, 320);
+  cam = { x: 32 * T, y: 31 * T };
+  tracks: Track[] = [];
+  t = 0;
+  zoom = 1;
+  resize(width: number, height: number) {
+    const scale = Math.max(
+      1,
+      Math.min(width / 385, height / 240, Math.max(width / 545, height / 350)) *
+        this.zoom,
+    );
+    const w = Math.min(W * T - 30, Math.round(width / scale)),
+      h = Math.min(H * T - 30, Math.round(height / scale));
+    if (w === this.c.canvas.width && h === this.c.canvas.height) return;
+    this.c.canvas.width = w;
+    this.c.canvas.height = h;
+    this.c.imageSmoothingEnabled = false;
+  }
+  point(a: number, b: number) {
+    return {
+      x: Math.round((this.cam.x + (a - 0.5) * this.c.canvas.width) / T),
+      y: Math.round((this.cam.y + (b - 0.5) * this.c.canvas.height) / T),
+    };
+  }
+  draw(w: World, dt: number, menu: boolean) {
+    const c = this.c,
+      t = (this.t += dt),
+      wide = c.canvas.width,
+      tall = c.canvas.height,
+      p = actor(w);
+    const targetX = menu ? 32 * T - wide * 0.16 : p.x * T,
+      targetY = menu ? 30.9 * T : p.y * T;
+    const smooth = menu ? 1 : 1 - Math.exp(-dt * 9);
+    this.cam.x = Math.max(
+      wide / 2,
+      Math.min(W * T - wide / 2, this.cam.x + (targetX - this.cam.x) * smooth),
+    );
+    this.cam.y = Math.max(
+      tall / 2,
+      Math.min(H * T - tall / 2, this.cam.y + (targetY - this.cam.y) * smooth),
+    );
+    const left = Math.round(this.cam.x - wide / 2),
+      top = Math.round(this.cam.y - tall / 2);
+    c.save();
+    c.translate(-left, -top);
+    c.drawImage(this.ground, left, top, wide, tall, left, top, wide, tall);
+    const storm = weather(w) === "Blizzard",
+      dark = menu
+        ? 0.39
+        : Math.max(
+            0,
+            Math.min(0.68, (w.minute - 675) / 350, (1450 - w.minute) / 135),
+          );
+    const within = (a: Point) =>
+      a.x * T > left - 50 &&
+      a.x * T < left + wide + 50 &&
+      a.y * T > top - 10 &&
+      a.y * T < top + tall + 90;
+    this.tracks = this.tracks.filter((f) => t - f.born < 18);
+    for (const f of this.tracks)
+      if (within(f)) {
+        for (const n of [-1, 1])
+          box(
+            c,
+            f.x * T + n * 2,
+            f.y * T + n,
+            2,
+            3,
+            f.animal ? "#385577bb" : "#789dbd91",
+          );
+      }
+    const draw: { y: number; paint: () => void }[] = [];
+    const lights: { x: number; y: number; r: number; power: number }[] = [];
+    for (const b of [...base, ...w.items]) {
+      if (!within(b) || b.gone || (b.load && base.includes(b))) continue;
+      const x = Math.round(b.x * T),
+        y = Math.round(b.y * T),
+        on = w.flags[b.id] || menu;
+      if (b.kind === "lamp") lights.push({ x, y: y - 22, r: 26, power: 0.98 });
+      if (b.kind === "house" && on) {
+        for (const n of [-19, 19])
+          lights.push({ x: x + n, y: y - 14, r: 26, power: 0.82 });
+      }
+      if (b.id === "fire" && w.heat)
+        lights.push({ x, y: y - 9, r: 51 + Math.sin(t * 6) * 4, power: 0.95 });
+      if (b.id === "generator" && on)
+        lights.push({ x, y: y - 9, r: 19, power: 0.6 });
+      draw.push({
+        y,
+        paint: () => {
+          c.save();
+          c.translate(x, y);
+          if (b.kind === "npc") {
+            oval(c, 0, 0, 7, 3, "#44658777");
+            sprite(
+              c,
+              this.sheet,
+              5 + npcs.indexOf(b.id),
+              0,
+              "idle",
+              Math.floor(t * 2) % 4,
+              0,
+              0,
+            );
+            label(c, w.flags[b.id] ? b.label : "!", 0, -29, gold);
+          } else {
+            if (
+              b.kind === "tree" &&
+              w.crew.some(
+                (s) => s.action === "Chop" && s.target === b.id && s.progress,
+              )
+            )
+              c.translate(Math.round(Math.sin(t * 21) * 2), 0);
+            scenery(
+              c,
+              menu && b.kind === "house"
+                ? { ...w, flags: { [b.id]: true } }
+                : w,
+              b,
+              t,
+            );
+            if ((b.load || b.kind === "book") && !menu)
+              box(c, 0, -20 + Math.sin(t * 3) * 2, 2, 2, "#ffbd36");
+            if (b.id === "fire" && w.heat)
+              for (let i = 0; i < 7; i++) {
+                const a = (i * 4 + t * 13) % 28;
+                box(c, Math.sin(a + i) * 5, -14 - a, 1, 2, gold);
+              }
+          }
+          c.restore();
+        },
+      });
+    }
+    for (const b of w.beasts)
+      if (within(b)) {
+        const x = Math.round(b.x * T),
+          y = Math.round(b.y * T);
+        draw.push({
+          y,
+          paint: () => {
+            c.save();
+            c.translate(x, y);
+            oval(c, 0, 0, 13, 4, "#36597977");
+            predator(c, b.bear, b.face === 1, Math.floor(t * 6));
+            if (b.state === "hunt")
+              label(c, b.bear ? "BEAR" : "WOLF", 0, -35, "#ffa780");
+            c.restore();
+          },
+        });
+      }
+    w.crew.forEach((s, i) => {
+      if (!within(s)) return;
+      const x = Math.round(s.x * T),
+        y = Math.round(s.y * T);
+      draw.push({
+        y: y + 0.2,
+        paint: () => {
+          oval(c, x, y, 8, 3, "#36597966");
+          if (s === p && !menu) {
+            oval(c, x, y, 10, 4, "#ffd36c");
+            oval(c, x, y, 8, 3, "#487999");
+          }
+          const action = mood(s);
+          c.globalAlpha = s.hidden ? 0.45 : 1;
+          sprite(
+            c,
+            this.sheet,
+            i,
+            s.face,
+            action,
+            Math.floor(t * (s.moving ? 10 : action === "idle" ? 2 : 7) + i) % 4,
+            x,
+            y,
+          );
+          c.globalAlpha = 1;
+          if (
+            s.progress &&
+            ["Chop", "Repair", "Treat", "Assist", "Fish", "Inspect"].includes(
+              s.action,
+            )
+          ) {
+            box(c, x - 10, y - 30, 21, 4, ink);
+            box(
+              c,
+              x - 9,
+              y - 29,
+              Math.floor((19 * s.progress) / s.duration),
+              2,
+              gold,
+            );
+            for (let a = 0; a < 4; a++) {
+              const k = (t * 17 + a * 4) % 16;
+              box(
+                c,
+                x + 10 + Math.sin(k + a) * 6,
+                y - 8 - k,
+                2,
+                2,
+                action === "heal" ? "#5df8ae" : gold,
+              );
+            }
+          }
+        },
+      });
+    });
+    for (const a of draw.sort((a, b) => a.y - b.y)) a.paint();
+    if (dark > 0) {
+      box(c, left, top, wide, tall, "rgba(10,27,66," + dark + ")");
+    }
+    for (const light of lights)
+      glow(c, light.x, light.y, light.r, light.power * (0.38 + dark));
+    if (!menu) {
+      const explored = known(w);
+      for (let y = Math.floor(top / T); y <= (top + tall) / T + 1; y++)
+        for (let x = Math.floor(left / T); x <= (left + wide) / T + 1; x++)
+          if (!explored.has(y * W + x)) {
+            const k = y * W + x;
+            const edge = [-1, 1, W, -W].some((d) => explored.has(k + d));
+            box(
+              c,
+              x * T - 10,
+              y * T - 10,
+              20,
+              20,
+              edge ? "#29476280" : "#142d4ace",
+            );
+          }
+      const px = Math.round(p.x * T),
+        py = Math.round(p.y * T);
+      if (storm || area(p) === "Mountain pass" || dark > 0.3) {
+        const fog = c.createRadialGradient(
+          px,
+          py,
+          storm ? 34 : 64,
+          px,
+          py,
+          storm ? 140 : 230,
+        );
+        fog.addColorStop(0, "transparent");
+        fog.addColorStop(1, storm ? "#8daac8ef" : "#082042a6");
+        c.fillStyle = fog;
+        c.fillRect(left, top, wide, tall);
+      }
+      const dy = py - 37 + Math.round(Math.sin(t * 4) * 1.5);
+      for (let i = 0; i < 5; i++)
+        box(c, px - 4 + i, dy + i, 9 - i * 2, 1, i ? gold : ink);
+      if (p.hidden) label(c, "HIDDEN", px, py - 44);
+    }
+    c.restore();
+    const snow = menu
+      ? 145
+      : storm
+        ? 480
+        : weather(w) === "Snowfall"
+          ? 130
+          : 35;
+    for (let i = 0; i < snow; i++) {
+      const v = hash(i, 5) + 0.4;
+      const x =
+          (((hash(i, 2) * wide - t * v * (storm ? 118 : 9)) % wide) + wide) %
+          wide,
+        y = (hash(6, i) * tall + t * v * 17) % tall;
+      box(c, x, y, storm ? 6 : v > 1.2 ? 2 : 1, 1, v > 1 ? ice : "#ffffffa0");
+    }
+  }
+}
+export function drawMap(c: Pen, w: World) {
+  const visible = known(w);
+  c.fillStyle = ink;
+  c.fillRect(0, 0, W * T, H * T);
+  for (const key of w.seen) {
+    const x = key % W,
+      y = Math.floor(key / W);
+    box(
+      c,
+      x * 5,
+      y * 5,
+      5,
+      5,
+      area({ x, y }) === "Mirror lake" ? "#5f9fca" : "#b8cfdd",
+    );
+  }
+  for (const b of base)
+    if (visible.has(index(b))) {
+      const x = 5 * b.x,
+        y = 5 * b.y;
+      if (b.kind === "tree" || b.kind === "pine") box(c, x, y, 4, 4, "#2c6a60");
+      if (b.kind === "house") box(c, x - 4, y - 4, 11, 9, "#854a31");
+      if (b.kind === "npc") label(c, b.label, x, y - 5, gold);
+    }
+  for (const [id, text] of [
+    ["fire", "Outpost 07"],
+    ["camp", "Camp"],
+    ["relay", "Pass"],
+    ["north", "Northhaven"],
+    ["pier", "Lake"],
+  ]) {
+    const b = base.find((v) => v.id === id)!;
+    if (visible.has(index(b))) label(c, text, b.x * 5, b.y * 5 - 13);
+  }
+  for (const b of w.beasts)
+    if (visible.has(index(b)))
+      oval(c, Math.round(b.x * 5), Math.round(b.y * 5), 3, 3, "#d92c27");
+  w.crew.forEach((s, i) => {
+    if (s.health)
+      label(
+        c,
+        String(i + 1),
+        Math.round(s.x * 5),
+        Math.round(s.y * 5),
+        i === w.selected ? gold : ice,
+      );
+  });
+}

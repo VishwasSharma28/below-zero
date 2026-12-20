@@ -13,7 +13,7 @@ try {
   await p.route("**/api/game/create", (r) =>
     r.continue({ url: r.request().url() + "?seed=24" }),
   );
-  await p.goto("http://localhost:5173");
+  await p.goto("http://localhost:5173/?classic");
   await p.waitForTimeout(1500);
   await p.screenshot({ path: "/tmp/menu.png" });
   console.log("canvas", await p.locator("canvas").count());
