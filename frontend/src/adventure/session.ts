@@ -1,3 +1,4 @@
+import { firstTime, teach } from "./tutorial";
 import { create as store } from "zustand";
 import { create, tick } from "./world";
 import {
@@ -14,7 +15,7 @@ import { display } from "./display";
 import { checkpoint, load, resume, conversation } from "./persistence";
 import { interact, moveTo, select, nearby, cancel } from "./controller";
 import { weather } from "./weather";
-import { landmark, index } from "./geography";
+import { landmark, index, passable, base } from "./geography";
 import { Soundscape } from "./audio";
 import { known } from "./exploration";
 import { assign } from "./ai";
@@ -31,6 +32,7 @@ export type Panel =
   | "guide"
   | "choice"
   | "end"
+  | "inventory"
   | "replace";
 export const useSession = store<{
   frame: number;
@@ -44,6 +46,8 @@ export const current = useSession.getState;
 export const sound = new Soundscape();
 export let world: World = create();
 export let npc = "";
+export let placement = "";
+export let delegate = -1;
 let view: View;
 const keys = new Set<string>();
 let speed = 0,
@@ -69,13 +73,18 @@ export function save(sync = true) {
   lastLocal = performance.now();
   if (sync) lastRemote = lastLocal;
   const id = world.id;
+  const version = world.revision + 1;
   checkpoint(world, sync, (saved) => {
-    if (world.id === id) update({ saved });
+    if (world.id === id && version === world.revision) update({ saved });
   });
 }
 export function open(panel: Panel) {
   keys.clear();
   if (panel === "pause") save();
+  if (!current().menu) teach(world, panel);
+  if (panel === "inventory") sound.play("inventory");
+  if (panel !== "orders") delegate = -1;
+  if (panel) placement = "";
   update({ panel });
 }
 export function menu() {
@@ -90,6 +99,10 @@ export async function begin(difficulty: Mode, continuing = false) {
   sound.enable();
   const stored = continuing && load();
   world = stored ? await resume(stored) : create(difficulty);
+  placement = "";
+  delegate = -1;
+  view.tracks = [];
+  if (!stored && firstTime()) world.tutorial = 0;
   speed = 0;
   paused = false;
   keys.clear();
@@ -106,7 +119,9 @@ export async function begin(difficulty: Mode, continuing = false) {
   save();
 }
 export function switchTo(i: number) {
+  placement = "";
   select(world, i);
+  teach(world, "");
   redraw();
   save(false);
 }
@@ -121,18 +136,30 @@ export const fx = {
       }))
       .then((reply) => {
         if (world !== campaign || world.day !== day || world.ending) return;
-        log(world, speaker + ": " + reply.line + " · " + reply.source);
+        log(
+          world,
+          (world.crew.find((c) => c.id === speaker)?.name ?? speaker) +
+            ": " +
+            reply.line +
+            " · " +
+            reply.source,
+        );
         sound.play("message");
         save();
       });
   },
-  sound: (cue: Cue) => sound.play(cue),
+  sound: (cue: Cue, at?: { x: number; y: number }) => sound.play(cue, at),
   tracks: (p: { x: number; y: number }, animal: boolean) => {
     view.tracks.push({ x: p.x, y: p.y, animal, born: view.t });
   },
 };
 export function action(item = nearby(world)) {
   const id = interact(world, fx, item);
+  if (id === "bench") {
+    switchTo(0);
+    open("orders");
+    return;
+  }
   if (id) {
     npc = id;
     open("npc");
@@ -149,7 +176,17 @@ export function destination(x: number, y: number) {
   open("");
   redraw();
 }
+export function dispatch(i: number) {
+  delegate = i;
+  redraw();
+}
 export function command(p: Person, job: Person["task"]) {
+  if (job === "Trap" || job === "Turret") {
+    placement = job;
+    select(world, world.crew.indexOf(p));
+    open("");
+    return;
+  }
   if (job === "Idle" && actor(world) === p) cancel(world);
   else if (!assign(world, p, job)) {
     redraw();
@@ -182,6 +219,11 @@ export function boot(host: HTMLElement, v: View) {
       return;
     const key = norm(e),
       { panel, menu } = current();
+    if (key === "escape" && placement) {
+      placement = "";
+      redraw();
+      return;
+    }
     if (key === "escape" && !["end", "choice"].includes(panel)) {
       if (!menu || panel) open(panel ? "" : "pause");
       return;
@@ -223,6 +265,7 @@ export function boot(host: HTMLElement, v: View) {
         "t",
         "p",
         "j",
+        "i",
         "f",
         "h",
         "+",
@@ -240,6 +283,7 @@ export function boot(host: HTMLElement, v: View) {
     if (key === "tab") open("crew");
     if (key === "m") open("map");
     if (key === "t") open("orders");
+    if (key === "i") open("inventory");
     if (key === "j") open("journal");
     if (key === "p") toggle();
     if (key === "f" && !strike(world, actor(world), fx))
@@ -285,6 +329,32 @@ export function boot(host: HTMLElement, v: View) {
   host.addEventListener("pointerdown", (e) => {
     if (current().menu || current().panel) return;
     const dest = v.point(e.clientX / innerWidth, e.clientY / innerHeight);
+    if (placement) {
+      if (
+        !known(world).has(index(dest)) ||
+        !passable(dest.x, dest.y, world) ||
+        [...base, ...world.checkpoints, ...world.defenses, ...world.items].some(
+          (b) => !b.gone && dist(b, dest) < 1,
+        )
+      ) {
+        log(world, "Choose an empty explored tile.");
+        redraw();
+        return;
+      }
+      if (
+        assign(world, actor(world), placement, {
+          ...dest,
+          id: "site",
+          label: placement,
+          kind: "plot",
+        })
+      ) {
+        placement = "";
+        save();
+      }
+      redraw();
+      return;
+    }
     const b = nearby(world, dest, 0.78);
     if (b && known(world).has(index(b))) action(b);
     else moveTo(world, dest);
@@ -304,8 +374,14 @@ export function boot(host: HTMLElement, v: View) {
       const event = w.log[0];
       while (acc >= 1 / 30) {
         tick(w, 1 / 30, keys, fx);
+        teach(w, "");
         acc -= 1 / 30;
       }
+      if (
+        event !== w.log[0] &&
+        /discovered|arrived|walking to|shortage|nightfall/i.test(w.log[0])
+      )
+        sound.play("discover");
       if (w.ending) open("end");
       else if (w.day === 7 && !w.decision) open("choice");
       if (now - lastRemote > 5500 || w.ending || current().panel === "choice")
@@ -316,8 +392,10 @@ export function boot(host: HTMLElement, v: View) {
       hud = now;
       if (!state.menu && !state.panel) redraw();
       sound.update(
-        weather(w) === "Blizzard",
-        w.heat && dist(actor(w), landmark("fire")) < 5,
+        weather(w),
+        w.heat ? Math.max(0, 1 - dist(actor(w), landmark("fire")) / 9) : 0,
+        w.minute >= 720,
+        actor(w),
       );
     }
     view.draw(w, state.panel || paused ? 0 : elapsed, state.menu);

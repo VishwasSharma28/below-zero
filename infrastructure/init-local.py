@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 from app import aws
-from botocore.exceptions import EndpointConnectionError
+from botocore.exceptions import ConnectionClosedError, EndpointConnectionError
 
 
 def initialize(db):
@@ -30,7 +30,7 @@ if __name__ == "__main__":
             initialize(aws.client("dynamodb"))
             print(aws.table, "ready")
             break
-        except EndpointConnectionError:
+        except (ConnectionClosedError, EndpointConnectionError):
             if i == 29:
                 raise
             time.sleep(1)

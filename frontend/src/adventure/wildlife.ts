@@ -10,7 +10,7 @@ import {
 } from "./types";
 import { route, follow } from "./navigation";
 import { passable, landmark } from "./geography";
-import { drop } from "./resources";
+
 import { night } from "./clock";
 function hit(
   w: World,
@@ -20,13 +20,14 @@ function hit(
   fx: Effects,
 ) {
   b.hp -= damage;
-  fx.sound("hit");
+  fx.sound("hit", b);
   if (b.hp > 0) return;
+  fx.sound(b.bear ? "bearDown" : b.boar ? "growl" : "wolfDown", b);
   w.items.push({
     x: b.x,
     y: b.y,
     id: "game" + w.items.length,
-    label: "Fresh game",
+    label: b.bear ? "Bear meat" : b.boar ? "Boar meat" : "Wolf meat",
     kind: "bones",
     load: { kind: "food", qty: b.bear ? 14 : 7 },
   });
@@ -40,7 +41,7 @@ function hit(
 }
 export function strike(w: World, p: Person, fx: Effects) {
   if (!p.health || p.hidden || p.cool > 0) return false;
-  const gun = p.pistol && w.ammo > 0,
+  const gun = p.pistol && w.ammo > 0 && (p.wear ?? 0) < 100,
     bow = p.bow && w.stock.arrows > 0;
   const range = gun ? (p.gun ? 8 : 5) : bow ? 6 : 1.95;
   const b = w.beasts
@@ -58,10 +59,19 @@ export function strike(w: World, p: Person, fx: Effects) {
       string,
       number
     >
-  )[p.name];
+  )[p.id];
   const damage = gun ? (p.gun ? 70 : 36) : bow ? 30 : 13;
-  if (gun) w.ammo--;
-  else if (bow) w.stock.arrows--;
+  if (gun) {
+    w.ammo--;
+    p.wear = Math.min(100, (p.wear ?? 0) + 4);
+    fx.sound(p.gun ? "rifle" : "pistol", p);
+    if (p.wear === 100)
+      log(w, p.name + " needs weapon service at the workshop.");
+  } else if (bow) {
+    w.stock.arrows--;
+    fx.sound("bow", p);
+    fx.sound("arrow", b);
+  }
   p.cool = 0.95;
   p.fatigue = clamp(p.fatigue + 2);
   hit(
@@ -87,7 +97,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
         "A bear is moving in from the pass!",
       ][wave],
     );
-    fx.sound("growl");
+    fx.sound(wave === 3 ? "bear" : wave === 2 ? "howl" : "growl");
     const n = wave === 1 ? 1 : Math.ceil(level * 2) + 1;
     for (let i = 0; i < n; i++) {
       const bear = wave === 3 && !i;
@@ -114,24 +124,31 @@ export function wildlife(w: World, dt: number, fx: Effects) {
       }
     }
   }
-  w.boost = Math.max(0, (w.boost ?? 0) - dt * 8);
-  w.turretCool = Math.max(0, (w.turretCool ?? 0) - dt);
-  if (w.beasts.length) {
-    for (const p of w.crew) strike(w, p, fx);
+  w.boost = Math.max(0, (w.boost ?? 0) - dt * 1.2);
+  if (w.beasts.length) for (const p of w.crew) strike(w, p, fx);
+  for (const d of w.defenses) {
+    d.hp = Math.max(0, (d.hp ?? 0) - dt);
     if (
-      w.flags.turret &&
+      d.kind === "turret" &&
       w.flags.generator &&
       w.stock.fuel &&
       w.ammo &&
-      !w.turretCool
+      !d.hp
     ) {
-      const target = w.beasts.find(
-        (b) => b.hp > 0 && dist(b, landmark("turret")) < 12,
-      );
-      if (target) {
+      const b = w.beasts.find((b) => b.hp > 0 && dist(d, b) < 12);
+      if (b) {
         w.ammo--;
-        w.turretCool = 1.25;
-        hit(w, target, "Turret", 65, fx);
+        d.hp = 1.25;
+        fx.sound("rifle", d);
+        hit(w, b, "Turret", 65, fx);
+      }
+    }
+    if (d.kind === "trap" && !d.gone) {
+      const b = w.beasts.find((b) => b.hp > 0 && dist(b, d) < 1.6);
+      if (b) {
+        d.gone = true;
+        hit(w, b, "Trap", 105, fx);
+        log(w, "A snare was triggered.");
       }
     }
   }
@@ -161,7 +178,7 @@ export function wildlife(w: World, dt: number, fx: Effects) {
     const range = (b.bear ? 8 : 7) * level * (night(w) ? 1.6 : 1);
     if (b.timer <= 0) {
       if (close && dist(close, b) < range) {
-        if (b.state !== "hunt") fx.sound("growl");
+        if (b.state !== "hunt") fx.sound(b.bear ? "bear" : "growl", b);
         b.state = "hunt";
         b.path = route(b, close, 1, w);
         b.timer = 0.55;
@@ -205,12 +222,11 @@ export function wildlife(w: World, dt: number, fx: Effects) {
         log(w, close.name + " woke under attack. Reassign sleep when safe.");
       }
       if (!close.health) {
-        drop(w, close);
         log(w, close.name + " was lost to wildlife.");
         close.action = "Lost";
       }
       b.cool = 2.5;
-      fx.sound("hit");
+      fx.sound("maul", b);
       if (defended) {
         b.state = "retreat";
         b.path = route(b, b.home, 1.42, w);

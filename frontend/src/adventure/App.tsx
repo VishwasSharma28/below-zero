@@ -1,3 +1,6 @@
+import { lessons, finish } from "./tutorial";
+import { placement, delegate, dispatch } from "./session";
+import { Droplets, Diamond, Shell, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -49,15 +52,15 @@ import {
   command,
   destination,
 } from "./session";
-import { load, slot, chooseSlot } from "./persistence";
+import { load, slot, chooseSlot, deleteSlot } from "./persistence";
 import { View, drawMap } from "./render";
 import { sprite } from "./sprites";
 import { nearby } from "./controller";
 import { area, landmark, H, W } from "./geography";
 import { time, phase } from "./clock";
 import { temperature, weather } from "./weather";
-import { help, people } from "./npcs";
-import { jobs, blocked, costText, allowed, timer } from "./jobs";
+import { help, people, trade, trades } from "./npcs";
+import { jobs, blocked, costText, allowed, timer, seconds } from "./jobs";
 import "@fontsource/barlow-condensed/700.css";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/600.css";
@@ -82,6 +85,7 @@ function AudioButton() {
       onClick={() => {
         sound.enable();
         sound.muted = !sound.muted;
+        sound.persist();
         redraw();
       }}
     >
@@ -170,6 +174,24 @@ function Start() {
           >
             New expedition <ArrowRight />
           </button>
+          {old && (
+            <button
+              className="guide"
+              disabled={current().loading}
+              onClick={() => {
+                if (
+                  confirm(
+                    "Delete local slot " + slot + "? This cannot be undone.",
+                  )
+                ) {
+                  if (!deleteSlot(slot)) alert("Browser storage unavailable");
+                  setSlots([1, 2, 3].map((n) => load(n)));
+                }
+              }}
+            >
+              Delete slot {slot}
+            </button>
+          )}
           <button className="guide" onClick={() => open("guide")}>
             <BookOpen /> How to play
           </button>
@@ -223,6 +245,94 @@ function Stats({ p }: { p: Person }) {
     </div>
   );
 }
+function MiniMap() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const paint = () => drawMap(ref.current!.getContext("2d")!, w);
+    paint();
+    const t = setInterval(paint, 750);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <button
+      className="mini"
+      aria-label="Resource map"
+      onClick={() => open("map")}
+    >
+      <canvas ref={ref} width={W * 5} height={H * 5} />
+    </button>
+  );
+}
+function equipment(p: Person) {
+  return [
+    p.gun ? "Rifle" : "Pistol",
+    p.bow ? "Bow" : "",
+    p.armour ? "Armour" : "",
+    p.wear ? "Wear " + p.wear + "%" : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function NameField({ p }: { p: Person }) {
+  const [name, setName] = useState(p.name);
+  return (
+    <form
+      className="naming"
+      onSubmit={(e) => {
+        e.preventDefault();
+        p.name = name.trim();
+        save();
+        redraw();
+      }}
+    >
+      <input
+        aria-label="Character name"
+        value={name}
+        maxLength={18}
+        onChange={(e) => setName(e.target.value)}
+      />
+      <button
+        disabled={
+          !name.trim() ||
+          w.crew.some((c) => c.name.toLowerCase() === name.trim().toLowerCase())
+        }
+      >
+        Rename
+      </button>
+    </form>
+  );
+}
+function Notices() {
+  const [messages, setMessages] = useState<string[]>([]);
+  const last = useRef(w.log[0]);
+  useEffect(() => {
+    const next = w.log[0];
+    if (next === last.current) return;
+    const count = w.log.indexOf(last.current);
+    const batch = w.log
+      .slice(0, count < 0 ? 1 : count)
+      .filter((s) =>
+        /complete|delivered|collected|discover|triggered|died|killed|approach|lost to|fire out|traded|shortage|seized|incoming|walking to|tracks west|pack|treeline|bear is|spotted/i.test(
+          s,
+        ),
+      );
+    last.current = next;
+    if (batch.length) setMessages((old) => [...batch, ...old].slice(0, 3));
+  }, [w.log[0]]);
+  useEffect(() => {
+    if (messages.length) {
+      const t = setTimeout(() => setMessages([]), 4100);
+      return () => clearTimeout(t);
+    }
+  }, [messages]);
+  return (
+    <aside className="notices" role="status">
+      {messages.map((s, i) => (
+        <div key={s + i}>{s}</div>
+      ))}
+    </aside>
+  );
+}
 function HUD() {
   const p = actor(w),
     b = nearby(w),
@@ -242,7 +352,12 @@ function HUD() {
             </small>
           </div>
         </div>
-        <div className="slab stock">
+        <button
+          className="slab stock"
+          aria-label="Community inventory"
+          title="I · Community inventory"
+          onClick={() => open("inventory")}
+        >
           {(
             [
               ["food", Wheat],
@@ -251,6 +366,10 @@ function HUD() {
               ["iron", Pickaxe],
               ["parts", Cog],
               ["medicine", Cross],
+              ["water", Droplets],
+              ["arrows", ArrowUpRight],
+              ["diamonds", Diamond],
+              ["emeralds", Diamond],
             ] as const
           ).map(([k, Icon]) => (
             <span title={k} key={k}>
@@ -258,7 +377,11 @@ function HUD() {
               {w.stock[k]}
             </span>
           ))}
-        </div>
+          <span title="Rounds">
+            <Shell />
+            {w.ammo}
+          </span>
+        </button>
         <div className="slab controls">
           <button
             aria-label={rate() ? "Pause time" : "Resume time"}
@@ -281,11 +404,35 @@ function HUD() {
           </button>
         </div>
       </div>
+      <MiniMap />
+      <Notices />
       <div className="transmission">
         <strong>
           <Radio /> {area(p)}
         </strong>
-        <div>{w.story}</div>
+        {placement ? (
+          <div>
+            Click a clear tile to place {placement}. Esc cancels. {w.log[0]}
+          </div>
+        ) : w.tutorial !== undefined ? (
+          <div>
+            <b>
+              Training {w.tutorial + 1}/{lessons.length}
+            </b>{" "}
+            · {lessons[w.tutorial]}{" "}
+            <button
+              onClick={() => {
+                finish(w);
+                save();
+                redraw();
+              }}
+            >
+              Skip tutorial
+            </button>
+          </div>
+        ) : (
+          <div>{w.story}</div>
+        )}
       </div>
       <div className="nav slab">
         <button title="M · Map" onClick={() => open("map")}>
@@ -314,7 +461,7 @@ function HUD() {
                 title={c.name + " · " + timer(c)}
                 aria-label={c.name}
                 className={i === w.selected ? "chosen" : ""}
-                key={c.name}
+                key={c.id}
                 disabled={!c.health}
                 onClick={() => switchTo(i)}
               >
@@ -337,6 +484,8 @@ function HUD() {
                   : p.cargo
                     ? "Carrying " + p.cargo.qty + " " + p.cargo.kind
                     : timer(p)}
+                {!!w.coordinated &&
+                  " · Coordinated " + Math.ceil(w.coordinated) + "m"}
                 {!!w.boost && " · 2× damage " + Math.ceil(w.boost) + "m"}
               </small>
               <Stats p={p} />
@@ -352,14 +501,16 @@ function HUD() {
           )}
           <button
             className="slab"
-            disabled={!!p.cargo && !threat}
+            disabled={p.task === "Deliver" && !threat}
             onClick={() => action()}
           >
             <kbd>{threat ? "F" : "E"}</kbd>
             {threat
               ? "Defend · " + w.ammo + " rounds"
               : p.cargo
-                ? "Delivering to camp"
+                ? p.task === "Deliver"
+                  ? "Heading to checkpoint"
+                  : "Deliver to checkpoint"
                 : b
                   ? b.kind === "tree"
                     ? "Chop pine"
@@ -367,7 +518,11 @@ function HUD() {
                   : "Interact"}
           </button>
         </div>
-        <button className="slab feed" onClick={() => open("journal")}>
+        <button
+          aria-live="polite"
+          className="slab feed"
+          onClick={() => open("journal")}
+        >
           <small>{current().saved || "Saving"} · Journal</small>
           {w.log[0]}
         </button>
@@ -426,17 +581,53 @@ function Chart() {
         }}
       />
       <p>
-        Gold marks {actor(w).name}. Red dots mark predators. Click explored
-        terrain to set a destination. Cross the pass north, then turn east for
-        Northhaven.
+        Gold marks {actor(w).name}. Teal crosses mark checkpoints, purple dots
+        show supplies and red dots show predators. Click explored terrain to set
+        a destination. Cross the pass north, then turn east for Northhaven.
       </p>
     </Modal>
   );
 }
 function Panel() {
   const panel = current().panel,
-    p = actor(w);
+    p = delegate >= 0 && panel === "orders" ? w.crew[delegate] : actor(w);
   if (!panel || panel === "replace") return null;
+  if (panel === "inventory")
+    return (
+      <Modal title="Community inventory">
+        <p>
+          All agents share these stores. Loose pickups transfer directly. Bulk
+          harvests transfer at the nearest teal checkpoint.
+        </p>
+        <div className="tasks">
+          {Object.entries({ ...w.stock, rounds: w.ammo }).map(([key, n]) => (
+            <strong key={key}>
+              {key} · {n}
+            </strong>
+          ))}
+        </div>
+        <p>
+          Fishing rod · {w.flags.rod ? "Ready" : "Craft at Workshop"} ·{" "}
+          {w.heat ? "Fire lit" : "Cold fireplace"}
+        </p>
+        {w.crew.map((c) => (
+          <p key={c.id}>
+            {c.name} · {equipment(c)}{" "}
+            {c.cargo && "· Carrying " + c.cargo.qty + " " + c.cargo.kind}
+          </p>
+        ))}
+        <button
+          className="primary"
+          disabled={!w.crew[0].health}
+          onClick={() => {
+            switchTo(0);
+            open("orders");
+          }}
+        >
+          Engineer workbench
+        </button>
+      </Modal>
+    );
   if (panel === "map") return <Chart />;
   if (panel === "crew")
     return (
@@ -461,7 +652,7 @@ function Panel() {
           <button
             className="row"
             disabled={!s.health}
-            key={s.name}
+            key={s.id}
             onClick={() => {
               switchTo(i);
               open("orders");
@@ -476,6 +667,7 @@ function Panel() {
                 {s.trait} · {s.health ? timer(s) : "Lost"} · Morale{" "}
                 {Math.round(s.morale)}
               </small>
+              <small>{equipment(s)}</small>
               <Stats p={s} />
               {s.duration > 0 && (
                 <progress max={s.duration} value={s.progress} />
@@ -488,7 +680,26 @@ function Panel() {
     );
   if (panel === "orders")
     return (
-      <Modal title={p.name + " · Orders"}>
+      <Modal
+        title={p.name + (p.id === "Marcus" ? " · Workbench" : " · Orders")}
+      >
+        {actor(w).id === "Victor" && (
+          <label>
+            Dispatch{" "}
+            <select
+              aria-label="Dispatch agent"
+              value={delegate < 0 ? 2 : delegate}
+              onChange={(e) => dispatch(Number(e.target.value))}
+            >
+              {w.crew.map((c, i) => (
+                <option disabled={!c.health} value={i} key={i}>
+                  {c.name} · {c.role}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <NameField key={p.id} p={p} />
         <Stats p={p} />
         <p>
           {p.trait} {p.role.toLowerCase()} · {timer(p)} · Pistol{" "}
@@ -497,13 +708,13 @@ function Panel() {
           {p.armour ? " · Armour" : ""} · {w.ammo} rounds · {w.stock.arrows}{" "}
           arrows
         </p>
-        {p.name === "Marcus" && (
+        {p.id === "Marcus" && (
           <label>
             Craft gear for{" "}
             <select
               style={{ background: "#142438" }}
               value={p.recipient ?? 0}
-              disabled={["Rifle", "Armour", "Bow"].includes(p.task)}
+              disabled={["Rifle", "Armour", "Bow", "Service"].includes(p.task)}
               onChange={(e) => {
                 p.recipient = Number(e.target.value);
                 redraw();
@@ -537,7 +748,7 @@ function Panel() {
                   onClick={() => command(p, n)}
                 >
                   <strong>
-                    {n} {j.minutes ? j.minutes + "m" : ""}
+                    {n} {j.minutes ? seconds(n) + "s" : ""}
                   </strong>
                   <small>
                     {j.effect} {costText(n)} {reason && " · " + reason}
@@ -548,7 +759,7 @@ function Panel() {
         </div>
         <p>
           One order at a time. Materials are consumed on completion. Walking
-          cancels work. Sleep must be assigned.
+          interrupts work but keeps cargo. Assign sleep at dusk.
         </p>
       </Modal>
     );
@@ -594,26 +805,46 @@ function Panel() {
           stranger. Use + and − to zoom.
         </p>
         <p>
-          1–5 switch survivors. Tab shows everyone. T assigns work. Select Noah
-          (5) for Logs then Campfire. Send Victor (3) to Chop twice, Sofia (4)
-          to Hunt. Build Bunks then Cabin. Mine iron for a Workshop. Marcus
-          crafts gear and ammunition. Elena treats injuries with medicine.
+          1–5 switch survivors. T assigns work. Have Noah (5) gather Logs, Light
+          fire, Chop and Mine. Build Bunks, then a Workshop. Marcus (1) makes a
+          fishing rod and weapons. Elena (2) needs medicine. Victor (3)
+          dispatches the team. Sofia (4) hunts and explores.
         </p>
         <p>
-          Meals and firewood are consumed automatically. Assign Sleep
-          individually around 22:00. Bedrolls give poor rest. Press F to defend.
-          Empty pistols leave only close combat. H hides beside a building.
-          Follow the boot prints north. J opens your journal. P pauses, Esc
-          saves and opens the menu.
+          Press I for shared inventory. Fill water at the ice hole. Send each
+          survivor to sleep at dusk. Use E with cargo to resume delivery. F
+          defends and H hides beside a building. Follow the boot prints north. J
+          opens your journal. P pauses, Esc saves and opens the menu.
         </p>
       </Modal>
     );
   if (panel === "npc") {
-    const n = people[npc];
+    const n = people[npc] ?? {
+      name: "Mira · Travelling trader",
+      line: "I carry one of each stone. Trade them here or with the villagers.",
+    };
     return (
       <Modal title={n.name}>
         <p>{w.flags[npc] ? n.after : n.line}</p>
-        {!w.flags[npc] && (
+        {trades.map(([give, n, get, m, limit], i) =>
+          limit && npc !== "merchant" ? null : (
+            <button
+              key={i}
+              className="secondary"
+              disabled={w.stock[give] < n || !!(limit && w.flags[limit])}
+              onClick={() => {
+                if (trade(w, npc, i)) {
+                  sound.play("inventory");
+                  save();
+                  redraw();
+                }
+              }}
+            >
+              {n} {give} → {m} {get}
+            </button>
+          ),
+        )}
+        {npc !== "merchant" && !w.flags[npc] && (
           <button
             className="primary"
             onClick={() => {
@@ -692,23 +923,55 @@ function Panel() {
         {w.difficulty} · Day {w.day}
       </h3>
       <p>{w.story}</p>
-      <label>
-        <AudioButton /> Volume{" "}
-        <input
-          aria-label="Volume"
-          type="range"
-          min={0}
-          max={1}
-          step={0.05}
-          value={sound.volume}
-          onChange={(e) => {
-            sound.enable();
-            sound.muted = false;
-            sound.volume = Number(e.target.value);
-            redraw();
-          }}
-        />
-      </label>
+      <AudioButton />
+      {(["music", "effects", "ambient"] as const).map((k) => (
+        <label key={k} className="mixer">
+          {k}
+          <input
+            aria-label={k}
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={sound.levels[k]}
+            onChange={(e) => {
+              sound.enable();
+              sound.muted = false;
+              sound.levels[k] = Number(e.target.value);
+              sound.persist();
+              redraw();
+            }}
+          />
+          <button
+            onClick={() => {
+              sound.levels[k] = sound.levels[k] ? 0 : 0.45;
+              sound.persist();
+              redraw();
+            }}
+          >
+            {sound.levels[k] ? "Mute" : "Unmute"}
+          </button>
+        </label>
+      ))}
+      <button
+        className="secondary"
+        onClick={() => {
+          w.tutorial = 0;
+          open("");
+          redraw();
+        }}
+      >
+        Replay tutorial
+      </button>
+      <button
+        className="secondary"
+        onClick={() => {
+          if (confirm("Replace this expedition and restart?"))
+            void begin(w.difficulty);
+        }}
+      >
+        Restart expedition
+      </button>
       <button
         className="primary"
         onClick={() => {

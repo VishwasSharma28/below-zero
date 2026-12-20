@@ -31,9 +31,9 @@ export function direct(w: World, keys: Set<string>, dt: number) {
     (dt *
       (keys.has("shift") ? 5 : 3.7) *
       (1 - p.fatigue * 0.0035) *
-      (p.cargo && p.name !== "Noah" ? 0.75 : 1)) /
+      (p.cargo && p.id !== "Noah" ? 0.75 : 1)) /
     Math.hypot(x, y);
-  if (keys.has("shift")) p.fatigue = Math.min(100, p.fatigue + dt * 1.1);
+  if (keys.has("shift")) p.fatigue = Math.min(100, p.fatigue + dt * 0.24);
   walk(p, x * speed, y * speed, w);
   return true;
 }
@@ -41,6 +41,7 @@ export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
   const p = actor(w);
   return [
     ...guests(w),
+    ...w.checkpoints,
     ...w.items,
     ...base.filter(
       (b) =>
@@ -50,11 +51,11 @@ export function nearby(w: World, at: Point = actor(w), radius = 1.56) {
         !(b.id === "goat" && w.flags["hunt" + w.day]),
     ),
     ...w.crew
-      .filter((c) => p.name === "Elena" && c !== p && c.health && c.health < 95)
+      .filter((c) => p.id === "Elena" && c !== p && c.health && c.health < 95)
       .map((c) => ({
         x: c.x,
         y: c.y,
-        id: c.name,
+        id: c.id,
         kind: "patient",
         label: "Treat " + c.name,
       })),
@@ -69,11 +70,16 @@ export function interact(w: World, fx: Effects, b = nearby(w)) {
       log(w, "No loaded weapon in range. Close in or withdraw.");
     return;
   }
-  if (p.cargo) return;
+  if (p.cargo) {
+    assign(w, p, "Deliver");
+    return;
+  }
   if (!b) {
     log(w, "Approach supplies, a building or a survivor to interact.");
     return;
   }
+  if (b.id === "workshop" && w.flags.workshop && w.crew[0].health)
+    return "bench";
   if (b.kind === "npc" && near(p, b)) return b.id;
   if (b.kind === "patient") {
     assign(w, p, "Treat", b);

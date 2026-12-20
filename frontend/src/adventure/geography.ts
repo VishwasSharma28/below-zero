@@ -47,7 +47,7 @@ put("heater", "Heater", 29, 29);
 put("tower", "Radio tower", 41, 26);
 put("watch", "Watchtower", 22, 35);
 put("gate", "Palisade", 40, 33);
-put("turret", "Sentry turret", 36, 37);
+// Defenses occupy player-selected cells.
 put("iron", "Iron seam", 21, 31, "ore");
 put("goat", "Mountain goat", 20, 27, "goat");
 put("orchard", "Wild apple tree", 35, 35, "orchard");

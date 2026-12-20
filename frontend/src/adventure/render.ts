@@ -40,10 +40,11 @@ import { guests } from "./npcs";
 const npcs = ["ivan", "aya", "ren"];
 function mood(p: Person): Mood {
   if (!p.health) return "sleep";
-  if (p.cargo) return "carry";
+  if (p.cargo && (p.moving || p.task === "Idle" || p.task === "Deliver"))
+    return "carry";
   if (p.moving) return "walk";
   if (p.path.length || p.rest) return "idle";
-  if (p.action === "Treat") return "heal";
+  if (["Self care", "Surgery", "Treat"].includes(p.action)) return "heal";
   if (["Repair", "Chop", "Assist", "Fish"].includes(p.action) || p.cool > 0.42)
     return "tool";
   if (p.action === "Sleep") return "sleep";
@@ -131,6 +132,8 @@ export class View {
     for (const b of [
       ...base.filter((b) => b.kind !== "npc"),
       ...w.items,
+      ...w.checkpoints,
+      ...w.defenses,
       ...guests(w),
     ]) {
       if (
@@ -168,7 +171,16 @@ export class View {
               -Math.round(16 * fall * fall),
             );
           }
-          if (sites.has(b.id) && !on) {
+          if (b.kind === "depot") {
+            box(c, -8, -10, 16, 11, ink);
+            box(c, -7, -9, 14, 8, "#318788");
+            box(c, -1, -8, 2, 6, ice);
+            box(c, -3, -6, 6, 2, ice);
+            box(c, -9, -12, 18, 3, ice);
+          } else if (b.kind === "trap") {
+            box(c, -9, -3, 18, 3, ink);
+            for (let i = -8; i < 9; i += 4) box(c, i, -6, 2, 5, gold);
+          } else if (sites.has(b.id) && !on && b.id !== "fire") {
             if (b.kind === "house") {
               for (const dx of [-26, 24])
                 for (const dy of [-25, 5]) {
@@ -193,14 +205,20 @@ export class View {
             sprite(
               c,
               this.sheet,
-              5 + npcs.indexOf(b.id),
+              b.id === "merchant" ? 6 : 5 + npcs.indexOf(b.id),
               guests(w).find((g) => g.id === b.id)?.face ?? 0,
               guests(w).find((g) => g.id === b.id)?.moving ? "walk" : "idle",
               Math.floor(t * 6) % 4,
               0,
               0,
             );
-            label(c, w.flags[b.id] ? b.label : "!", 0, -29, gold);
+            label(
+              c,
+              w.flags[b.id] || b.id === "merchant" ? b.label : "!",
+              0,
+              -29,
+              gold,
+            );
           } else {
             if (
               b.kind === "tree" &&
@@ -282,6 +300,38 @@ export class View {
             y,
           );
           c.globalAlpha = 1;
+          if (s.health && action !== "sleep") {
+            if (s.armour) {
+              box(c, x - 5, y - 12, 10, 6, "#455268");
+              box(c, x - 4, y - 11, 8, 3, "#bccad5");
+              box(c, x - 1, y - 10, 2, 3, gold);
+            }
+            if (s.gun) {
+              box(c, x + 3, y - 11, 13, 3, ink);
+              box(c, x + 4, y - 10, 6, 2, "#b2673f");
+              box(c, x + 8, y - 8, 3, 3, ink);
+            } else {
+              box(c, x + 4, y - 9, 6, 2, ink);
+              box(c, x + 4, y - 7, 2, 3, ink);
+            }
+            if (s.bow) {
+              box(c, x - 8, y - 18, 1, 16, ice);
+              for (let j = -8; j < 9; j++)
+                box(
+                  c,
+                  x - 12 + Math.round((j * j) / 16),
+                  y + j - 10,
+                  2,
+                  2,
+                  "#bb723b",
+                );
+            }
+            if (s.task === "Fish") {
+              for (let j = 0; j < 19; j++)
+                box(c, x + 4 + j, y - 10 - j, 2, 2, ink);
+              box(c, x + 23, y - 28, 1, 29, ice);
+            }
+          }
           if (s.cool > 0.6) {
             box(c, x + 11, y - 21, 7, 2, gold);
             box(c, x + 13, y - 24, 2, 8, gold);
@@ -296,17 +346,18 @@ export class View {
               2,
               gold,
             );
-            for (let a = 0; a < 4; a++) {
-              const k = (t * 17 + a * 4) % 16;
-              box(
-                c,
-                x + 10 + Math.sin(k + a) * 6,
-                y - 8 - k,
-                2,
-                2,
-                action === "heal" ? "#5df8ae" : gold,
-              );
-            }
+            if (s.spark || action === "heal")
+              for (let a = 0; a < 4; a++) {
+                const k = (t * 17 + a * 4) % 16;
+                box(
+                  c,
+                  x + 10 + Math.sin(k + a) * 6,
+                  y - 8 - k,
+                  2,
+                  2,
+                  action === "heal" ? "#5df8ae" : gold,
+                );
+              }
           }
         },
       });
@@ -406,6 +457,22 @@ export function drawMap(c: Pen, w: World) {
   ]) {
     const b = base.find((v) => v.id === id)!;
     if (visible.has(index(b))) label(c, text, b.x * 5, b.y * 5 - 13);
+  }
+  for (const b of [
+    ...w.checkpoints,
+    ...w.items,
+    ...w.defenses,
+    ...base.filter((a) => ["iron", "pier", "orchard", "goat"].includes(a.id)),
+  ]) {
+    if (!visible.has(index(b)) || b.gone) continue;
+    const x = b.x * 5,
+      y = b.y * 5;
+    if (b.kind === "depot") {
+      box(c, x - 4, y - 4, 8, 8, "#007878");
+      label(c, "+", x, y + 3);
+    } else if (b.load || b.kind === "turret" || b.kind === "trap")
+      box(c, x - 2, y - 2, 5, 5, b.load ? "#943999" : "#162d47");
+    else label(c, b.id, x, y - 4, "#ffd56b");
   }
   for (const b of w.beasts)
     if (visible.has(index(b)))

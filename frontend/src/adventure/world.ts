@@ -1,3 +1,4 @@
+import { checkpoints, unload } from "./logistics";
 import {
   type World,
   type Mode,
@@ -20,13 +21,14 @@ import { minutesPerSecond } from "./clock";
 const roster = [
   ["Marcus", "Engineer", "Cautious", 32, 30],
   ["Elena", "Doctor", "Selfless", 27, 31],
-  ["Victor", "Gatherer", "Fearless", 29, 33],
-  ["Sofia", "Scout/Hunter", "Curious", 35, 33],
-  ["Noah", "Builder/Porter", "Dependable", 28, 31],
+  ["Victor", "Manager", "Fearless", 29, 33],
+  ["Sofia", "Traveller / Scout", "Curious", 35, 33],
+  ["Noah", "Builder", "Dependable", 28, 31],
 ] as const;
 export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
   const crew: Person[] = roster.map(([name, role, trait, x, y]) => ({
     name,
+    id: name,
     role,
     trait,
     x,
@@ -62,7 +64,10 @@ export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
     seen: [],
     items: base.filter((b) => b.load).map((b) => ({ ...b })),
     beasts: [],
-    flags: {},
+    flags: { cabin: true },
+    buildVersion: 2,
+    checkpoints: [],
+    defenses: [],
     story: "",
     ending: "",
     score: 0,
@@ -80,12 +85,16 @@ export function create(mode: Mode = "Normal", seed = Date.now() >>> 0): World {
       iron: 0,
       parts: 0,
       arrows: 0,
+      water: 0,
+      diamonds: 0,
+      emeralds: 0,
     },
   };
   for (let y = 20; y <= 42; y++)
     for (let x = 18; x <= 45; x++)
       if (((x - 32) / 15) ** 2 + ((y - 31) / 12) ** 2 < 1)
         w.seen.push(y * 72 + x);
+  w.checkpoints = checkpoints(w);
   dawn(w);
   crew.forEach((p) => reveal(w, p));
   return w;
@@ -98,8 +107,9 @@ export function tick(
 ) {
   if (w.ending || (w.day === 7 && !w.decision)) return;
   const old = w.minute;
+  w.coordinated = Math.max(0, (w.coordinated ?? 0) - dt * minutesPerSecond);
   w.minute += dt * minutesPerSecond;
-  if (w.minute >= 1440) {
+  if (w.minute >= 1440 - 1e-8) {
     if (w.day === 7) {
       w.minute = 1440;
       conclude(w);
@@ -107,13 +117,18 @@ export function tick(
     }
     w.minute = 0;
     w.day++;
+    fx.sound("dawn");
     dawn(w);
     if (w.day === 7) return;
   }
+  if (Math.abs(w.minute - 720) < 1e-8) w.minute = 720;
+  if (old < 720 && w.minute >= 720) fx.sound("dusk");
   const meal = Math.floor(w.minute / 240);
   if (meal !== w.meal) {
     w.meal = meal;
+    const lit = w.heat;
     supplies(w);
+    if (w.heat !== lit) fx.sound(w.heat ? "ignite" : "out", landmark("fire"));
   }
   if (old < 780 && w.minute >= 780) {
     const fire = landmark("fire");
@@ -131,7 +146,7 @@ export function tick(
       const speaker = group[Math.floor(rng(w) * group.length)];
       log(w, speaker.name + ": " + lines[w.crew.indexOf(speaker)]);
       const listener = group.find((c) => c !== speaker)!;
-      if (fx.fire) fx.fire(listener.name);
+      if (fx.fire) fx.fire(listener.id);
       else log(w, listener.name + ": We'll see it through. One more night.");
       if (w.stock.food) {
         w.stock.food--;
@@ -145,14 +160,19 @@ export function tick(
   const stride = Math.floor(old / 2) !== Math.floor(w.minute / 2);
   for (const p of w.crew) {
     if (!p.health) continue;
+    p.spark = Math.max(0, (p.spark ?? 0) - dt);
     p.cool = Math.max(0, p.cool - dt);
     if (p !== actor(w) || !direct(w, keys, dt)) worker(w, p, dt, fx);
-    needs(w, p, dt);
-    if (stride) {
+    if (p.cargo && p.task !== "Deliver") unload(w, p, fx);
+    needs(w, p, (dt * minutesPerSecond) / 8);
+    if (
+      stride ||
+      (p.moving && Math.floor(old * 3) !== Math.floor(w.minute * 3))
+    ) {
       reveal(w, p);
       if (p.moving) {
         fx.tracks(p, false);
-        if (p === actor(w)) fx.sound("step");
+        if (p === actor(w)) fx.sound("step", p);
       }
     }
   }

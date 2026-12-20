@@ -1,7 +1,16 @@
 export type Point = { x: number; y: number };
 export type Mode = "Easy" | "Normal" | "Extreme";
 export type Supply =
-  "wood" | "food" | "fuel" | "medicine" | "iron" | "parts" | "arrows";
+  | "wood"
+  | "food"
+  | "fuel"
+  | "medicine"
+  | "iron"
+  | "parts"
+  | "arrows"
+  | "water"
+  | "diamonds"
+  | "emeralds";
 export type Stock = Record<Supply, number>;
 export type Load = { kind: Supply; qty: number };
 export type Item = Point & {
@@ -17,6 +26,10 @@ export type Task = string;
 export type Walker = Point & { path: Point[]; face: number; moving: boolean };
 export type Person = Walker & {
   name: string;
+  id: string;
+  wear?: number;
+  spark?: number;
+  site?: Point;
   role: string;
   trait: string;
   health: number;
@@ -52,6 +65,11 @@ export type Beast = Walker & {
 export type World = {
   id: string;
   revision: number;
+  checkpoints: Item[];
+  defenses: Item[];
+  tutorial?: number;
+  coordinated?: number;
+  buildVersion?: number;
   seed: number;
   difficulty: Mode;
   day: number;
@@ -78,10 +96,42 @@ export type World = {
   wave: number;
 };
 export type Cue =
-  "step" | "axe" | "repair" | "growl" | "click" | "pickup" | "hit" | "message";
+  | "ignite"
+  | "out"
+  | "bandage"
+  | "surgery"
+  | "saw"
+  | "place"
+  | "forge"
+  | "fall"
+  | "crack"
+  | "rifle"
+  | "pistol"
+  | "bow"
+  | "arrow"
+  | "howl"
+  | "bear"
+  | "maul"
+  | "wolfDown"
+  | "bearDown"
+  | "water"
+  | "fish"
+  | "dawn"
+  | "dusk"
+  | "inventory"
+  | "discover"
+  | "complete"
+  | "step"
+  | "axe"
+  | "repair"
+  | "growl"
+  | "click"
+  | "pickup"
+  | "hit"
+  | "message";
 export type Effects = {
   fire?: (speaker: string) => void;
-  sound: (key: Cue) => void;
+  sound: (key: Cue, at?: Point) => void;
   tracks: (p: Point, animal: boolean) => void;
 };
 export const quiet: Effects = { sound: () => {}, tracks: () => {} };

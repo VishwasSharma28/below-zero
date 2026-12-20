@@ -27,6 +27,16 @@ try {
         return kind.startsWith("webgl") ? null : get.call(this, kind, ...opts);
       };
     });
+  await p.addInitScript(() => {
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (dest, ...args) {
+      if (dest === this.context.destination && !window.outputMeter) {
+        const meter = (window.outputMeter = this.context.createAnalyser());
+        connect.call(this, meter);
+      }
+      return connect.call(this, dest, ...args);
+    };
+  });
   await p.goto(
     "http://localhost:5173" +
       (process.argv.includes("--fallback") ? "?classic" : ""),
@@ -38,6 +48,20 @@ try {
   await p.getByText("New expedition").click();
   await p.waitForTimeout(1500);
   await shot("below-live");
+  const loudness = () =>
+    p.evaluate(() => {
+      const a = window.outputMeter;
+      const samples = new Float32Array(a.fftSize);
+      a.getFloatTimeDomainData(samples);
+      return Math.max(...samples.map(Math.abs));
+    });
+  assert((await loudness()) > 0.00001);
+  await p.getByLabel("Audio", { exact: true }).click();
+  await p.waitForTimeout(440);
+  assert((await loudness()) < 0.00001);
+  await p.getByLabel("Audio", { exact: true }).click();
+  await p.getByRole("button", { name: "Resource map" }).click();
+  await p.keyboard.press("Escape");
   await p.keyboard.down("d");
   await p.waitForTimeout(550);
   await p.keyboard.up("d");
@@ -55,19 +79,38 @@ try {
   assert.equal(await p.getByRole("button", { name: /^Chop/ }).count(), 0);
   await p.keyboard.press("Escape");
   await order(5, "Logs");
-  await order(3, "Chop");
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).stock.wood >= 9,
+  );
+  await p.keyboard.press("i");
+  await p.getByText("Community inventory", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await order(5, "Light fire");
+  await p.waitForFunction(
+    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).heat,
+  );
+  await p.keyboard.press("1");
+  await p.keyboard.press("t");
+  await p.getByLabel("Character name").fill("Ash");
+  await p.getByRole("button", { name: "Rename" }).click();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("Tab");
+  await p.getByText("Survivors", { exact: true }).waitFor();
+  await p.keyboard.press("Escape");
+  await p.keyboard.press("3");
+  await p.keyboard.press("t");
+  await p.getByLabel("Dispatch agent").selectOption("4");
+  await p.getByRole("button", { name: /^Chop / }).click();
+  assert.equal((await state()).selected, 2);
+  assert.equal((await state()).crew[4].task, "Chop");
   await order(4, "Hunt");
   await p.getByTitle("Time speed").click();
   await p.getByTitle("Time speed").click();
   await p.waitForFunction(
-    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).stock.wood >= 9,
-  );
-  await order(5, "Campfire");
-  await p.waitForFunction(
-    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).flags.fire,
-  );
-  await p.waitForFunction(
-    () => JSON.parse(localStorage.getItem("below-zero:camp:1")).stock.wood >= 8,
+    () =>
+      JSON.parse(localStorage.getItem("below-zero:camp:1")).stock.wood >= 18,
+    null,
+    { timeout: 18000 },
   );
   await order(5, "Bunks");
   await p.keyboard.press("Escape");
@@ -105,6 +148,28 @@ try {
     requests.some(([url, status]) => url.includes(before.id) && status === 200),
   );
   assert(!requests.some(([, status]) => status >= 400));
+  assert.equal((await state()).crew[0].name, "Ash");
+  assert.equal((await state()).tutorial, undefined);
+  await p.keyboard.press("Escape");
+  await p.getByLabel("effects", { exact: true }).fill("0.25");
+  p.on("dialog", (dialog) => dialog.accept());
+  await p.getByText("Restart expedition").click();
+  await p.waitForFunction(
+    (id) => JSON.parse(localStorage.getItem("below-zero:camp:1")).id !== id,
+    before.id,
+  );
+  assert.equal((await state()).stock.wood, 0);
+  await p.keyboard.press("Escape");
+  await p.getByText("Save & return").click();
+  await p.getByText("Delete slot 1").click();
+  assert.equal(await state(), null);
+  assert.equal(
+    await p.evaluate(
+      () => JSON.parse(localStorage.getItem("below-zero:camp:2")).id,
+    ),
+    slot2.id,
+  );
+  assert.deepEqual(errors, []);
   console.log(
     "Browser passed role locks, timed construction, save/reload and slot isolation",
   );

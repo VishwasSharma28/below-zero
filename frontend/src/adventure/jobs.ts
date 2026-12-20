@@ -33,16 +33,8 @@ function build(
 ) {
   job(name, who, id, minutes, effect, cost, needs, true);
 }
-build("Campfire", "fire", 40, { wood: 4 }, [], "Heat and shared meals");
+job("Light fire", "Noah", "fire", 6, "Ignite fireplace", { wood: 3 });
 build("Bunks", "bunks", 170, { wood: 8 }, ["fire"], "Full sleep recovery");
-build(
-  "Cabin",
-  "cabin",
-  240,
-  { wood: 12 },
-  ["bunks"],
-  "Spread heat across camp",
-);
 build(
   "Clinic",
   "clinic",
@@ -137,38 +129,95 @@ for (const [name, mins, cost, effect] of [
   ["Rounds", 40, { iron: 2 }, "16 rounds"],
 ] as const)
   job(name, "Marcus", "workshop", mins, effect, cost, ["workshop"]);
-job("Treat", "Elena", "", 45, "Heal worst injury +35", { medicine: 1 });
-job("Surgery", "Elena", "clinic", 95, "Heal nearby crew +60", { medicine: 2 }, [
+job("Treat", "Elena", "", 5, "Heal worst injury +35", { medicine: 1 });
+job(
+  "Surgery",
+  "Elena",
   "clinic",
-]);
-job("Logs", "Noah", "", 25, "Carry 9 wood to camp");
-job("Haul", "Noah", "", 20, "Deliver nearest supplies");
-job("Chop", "Victor", "", 60, "Fell pine · 18 wood");
-job("Mine", "Victor", "iron", 75, "Extract 9 iron");
-job("Forage", "Victor", "", 30, "Collect nearest food");
-job("Supplies", "Victor", "", 30, "Find fuel, medicine or parts");
-job("Fish", "Victor", "pier", 75, "Catch 16 food");
+  150,
+  "Heal nearby crew +60",
+  { medicine: 2 },
+  ["clinic"],
+);
+job("Logs", "Noah", "", 2, "Collect 9 wood");
+job("Recover", "Victor", "", 2, "Retrieve a lost agent’s load");
+job("Chop", "Noah", "", 60, "Fell pine · 18 wood");
+job("Mine", "Noah", "iron", 75, "Extract 9 iron");
+job("Forage", "Sofia", "", 2, "Collect nearest food");
+job("Supplies", "Victor", "", 2, "Find fuel, medicine or parts");
+job("Fish", "Sofia", "pier", 75, "Catch 16 food");
 job("Hunt", "Sofia", "goat", 85, "Track goat · 22 food");
 job("Explore", "Sofia", "", 40, "Inspect next signal clue");
 job("Watch", "Sofia", "watch", 420, "Guard camp");
-job("Sleep", "", "bunks", 420, "Bedroll without bunks");
-job("Warm up", "", "fire", 75, "Recover by fire", {}, ["fire"]);
-job("Idle", "", "", 0, "Cancel and drop cargo");
+job("Sleep", "", "bunks", 600, "Bedroll without bunks");
+job("Warm up", "", "fire", 35, "Recover by fire", {}, ["fire"]);
+job("Idle", "", "", 0, "Stop and keep cargo");
+job("Self care", "Elena", "", 5, "Bandage yourself +35", { medicine: 1 });
+job(
+  "Medical kit",
+  "Elena",
+  "clinic",
+  24,
+  "Prepare 3 medicine",
+  { water: 2, food: 1 },
+  ["clinic"],
+);
+job("Pick up", "", "", 2, "Nearest loose supply");
+job("Deliver", "", "", 0, "Nearest reachable checkpoint");
+job("Water", "", "pier", 10, "Fill 18 water at ice hole");
+job(
+  "Rod",
+  "Marcus",
+  "workshop",
+  25,
+  "Community fishing rod",
+  { iron: 1, wood: 2 },
+  ["workshop"],
+);
+job(
+  "Service",
+  "Marcus",
+  "workshop",
+  28,
+  "Restore selected weapon",
+  { iron: 1 },
+  ["workshop"],
+);
+job("Coordinate", "Victor", "cabin", 12, "Faster work for four hours", {
+  food: 1,
+});
+job("Trap", "Noah", "", 18, "Place a single-use snare", { wood: 2, iron: 1 }, [
+  "fire",
+]);
 export const sites = new Set(
   Object.values(jobs)
-    .filter((j) => j.build)
+    .filter((j) => (j.build && j.site !== "turret") || j.site === "fire")
     .map((j) => j.site),
 );
 export function allowed(p: Person, name: string) {
   const j = jobs[name];
-  return !!j && (!j.who || p.name === j.who);
+  return !!j && (!j.who || p.id === j.who);
 }
 export function blocked(w: World, p: Person, name: string) {
   const j = jobs[name];
   if (!allowed(p, name)) return "Requires " + j?.who;
   if (!p.health) return "Lost";
   if (name === "Warm up" && !w.heat) return "Fire out";
-  if (j.build && w.flags[j.site]) return "Built";
+  if (name === "Light fire" && w.heat) return "Already lit";
+  if (name === "Rod" && w.flags.rod) return "Crafted";
+  if (name === "Fish" && !w.flags.rod) return "Requires fishing rod";
+  if (
+    name === "Recover" &&
+    (p.cargo || !w.crew.some((c) => !c.health && c.cargo))
+  )
+    return p.cargo ? "Deliver first" : "No stranded cargo";
+  if (name === "Deliver" && !p.cargo) return "No cargo";
+  if (name === "Self care" && p.health >= 100) return "Healthy";
+  if (name === "Coordinate" && w.coordinated) return "Active";
+  if (name === "Service" && !w.crew[p.recipient ?? 0]?.wear) return "No wear";
+  if (p.cargo && ["Mine", "Chop", "Fish", "Hunt"].includes(name))
+    return "Deliver cargo first";
+  if (j.build && name !== "Turret" && w.flags[j.site]) return "Built";
   if (name === "Repair" && !w.flags.broken) return "No damage";
   if (name === "Generator" && w.flags.broken) return "Use Repair";
   if (name === "Hunt" && w.flags["hunt" + w.day]) return "Returns tomorrow";
@@ -184,13 +233,21 @@ export const costText = (name: string) =>
     .map(([k, v]) => v + " " + k)
     .join(" · ");
 export function timer(p: Person) {
-  if (p.rest > 0) return "Break · " + Math.ceil(p.rest * 8) + "m";
+  if (p.rest > 0) return "Break · " + Math.ceil(p.rest) + "s";
   if (!p.duration) return p.action;
   return (
     (p.path.length ? "Travel → " : "") +
     p.task +
     " · " +
-    Math.ceil((p.duration - p.progress) * 8) +
-    "m work"
+    Math.ceil(p.duration - p.progress) +
+    "s work"
   );
+}
+
+export function seconds(name: string) {
+  const j = jobs[name];
+  if (["Logs", "Pick up", "Supplies", "Recover", "Forage"].includes(name))
+    return 1.5;
+  if (["Sleep", "Watch"].includes(name)) return j.minutes / 1.2;
+  return Math.max(2, Math.round(j.minutes / 3));
 }

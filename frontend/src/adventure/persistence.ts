@@ -1,3 +1,4 @@
+import { hydrate } from "./logistics";
 import type { World } from "./types";
 const active = "below-zero:active-camp";
 export let slot = 1;
@@ -21,7 +22,16 @@ const base =
   "/api/adventure/";
 export function load(n = slot): World | null {
   try {
-    return JSON.parse(localStorage.getItem(key(n)) || "null");
+    const w = JSON.parse(localStorage.getItem(key(n)) || "null");
+    if (
+      !w ||
+      typeof w.id !== "string" ||
+      w.crew?.length !== 5 ||
+      !w.stock ||
+      !Array.isArray(w.items)
+    )
+      return null;
+    return hydrate(w);
   } catch {
     return null;
   }
@@ -31,7 +41,8 @@ export async function resume(w: World) {
     const res = await fetch(base + w.id, { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
       const remote: World = await res.json();
-      if (remote.revision > w.revision) return remote;
+      if (remote.id === w.id && remote.revision > w.revision)
+        return hydrate(remote);
     }
   } catch {
     /* Local save remains playable. */
@@ -45,12 +56,15 @@ export function checkpoint(
 ) {
   w.revision++;
   const body = JSON.stringify(w);
+  let local = true;
   try {
     localStorage.setItem(key(), body);
   } catch {
+    local = false;
     notify("Local save failed");
     sync = true;
   }
+  if (!sync) notify("Saved locally");
   if (sync)
     fetch(base + w.id, {
       method: "POST",
@@ -62,13 +76,17 @@ export function checkpoint(
       .then((res) =>
         notify(
           res.ok
-            ? "Saved"
+            ? local
+              ? "Saved"
+              : "Remote only · storage unavailable"
             : res.status === 409
               ? "Save conflict"
-              : "Local save",
+              : local
+                ? "Local save"
+                : "Save failed",
         ),
       )
-      .catch(() => notify("Local save"));
+      .catch(() => notify(local ? "Local save" : "Save failed"));
 }
 
 export async function conversation(w: World, speaker: string, weather: string) {
@@ -89,4 +107,12 @@ export async function conversation(w: World, speaker: string, weather: string) {
   });
   if (!response.ok) throw Error("Campfire unavailable");
   return response.json() as Promise<{ line: string; source: string }>;
+}
+export function deleteSlot(n: number) {
+  try {
+    localStorage.removeItem(key(n));
+    return true;
+  } catch {
+    return false;
+  }
 }

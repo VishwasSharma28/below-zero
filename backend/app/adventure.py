@@ -37,6 +37,9 @@ class Stock(BaseModel):
     iron: Supply = 0
     parts: Supply = 0
     arrows: Supply = 0
+    water: Supply = 0
+    diamonds: Supply = 0
+    emeralds: Supply = 0
 
 
 class Adventure(BaseModel):

@@ -659,3 +659,135 @@ label {
     width: min(68vw, 250px);
   }
 }
+.mini {
+  position: fixed;
+  right: 19px;
+  top: 244px;
+  border: 2px solid #86a4b8;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.mini canvas {
+  width: 135px;
+  height: auto;
+}
+.stock {
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 48vw;
+  font-size: 14px;
+}
+.stock [title="emeralds"] svg {
+  color: #73dfbb;
+}
+.stock [title="diamonds"] svg {
+  color: #92cfff;
+}
+.transmission button,
+.naming button,
+.mixer button {
+  color: var(--gold);
+  padding: 4px;
+}
+.naming,
+.mixer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+}
+.naming input,
+section select {
+  background: #142438;
+  border: 1px solid var(--edge);
+  padding: 6px;
+  max-width: 65%;
+}
+.mixer {
+  text-transform: capitalize;
+}
+@media (max-width: 1050px) {
+  .stock {
+    gap: 5px;
+    max-width: 40vw;
+    font-size: 12px;
+  }
+  .mini canvas {
+    width: 96px;
+  }
+}
+@media (max-width: 800px) {
+  .mini {
+    display: none;
+  }
+  .stock {
+    max-width: 54vw;
+  }
+  .feed {
+    display: block;
+    position: fixed;
+    top: 215px;
+    left: 8px;
+    max-width: 40vw;
+    font-size: 10px;
+    padding: 4px;
+  }
+  .feed small {
+    display: none;
+  }
+}
+@media (max-width: 530px) {
+  .top .stock {
+    max-width: 100%;
+    gap: 4px;
+    font-size: 10px;
+  }
+  .transmission {
+    top: 120px;
+  }
+  .feed {
+    top: 253px;
+  }
+  .stock span {
+    gap: 1px;
+  }
+}
+.notices {
+  position: fixed;
+  top: 86px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 39vw;
+  pointer-events: none;
+  display: grid;
+  gap: 5px;
+  text-align: center;
+  font-size: 13px;
+}
+.notices div {
+  background: #0d2438ed;
+  border: 1px solid #9fcbe469;
+  padding: 8px 12px;
+  border-radius: 4px;
+  color: #ffdb96;
+  animation: arrive 0.18s ease-out;
+}
+@keyframes arrive {
+  from {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+}
+@media (max-width: 800px) {
+  .notices {
+    top: auto;
+    bottom: 154px;
+    max-width: 90vw;
+    width: max-content;
+    font-size: 11px;
+  }
+  .notices div:nth-child(n + 3) {
+    display: none;
+  }
+}

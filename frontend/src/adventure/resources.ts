@@ -14,18 +14,6 @@ import { night } from "./clock";
 export function add(w: World, k: Supply, qty: number) {
   w.stock[k] = Math.min(999, w.stock[k] + qty);
 }
-export function drop(w: World, p: Person) {
-  if (!p.cargo) return;
-  w.items.push({
-    id: "drop" + w.day + "-" + w.items.length,
-    kind: p.cargo.kind === "wood" ? "logs" : "pack",
-    x: p.x,
-    y: p.y,
-    label: "Dropped " + p.cargo.kind,
-    load: p.cargo,
-  });
-  p.cargo = undefined;
-}
 export function supplies(w: World) {
   if (w.flags.fire) {
     const cost = (w.flags.heater ? 1 : 2) + (temperature(w) < -35 ? 1 : 0);
@@ -34,8 +22,11 @@ export function supplies(w: World) {
     else log(w, "Fire out. Bring wood before the next four-hour check.");
   }
   if (w.flags.generator && w.stock.fuel) w.stock.fuel--;
-  if (w.meal === 4)
-    log(w, "Nightfall · assign Sleep to each survivor or post Sofia on watch.");
+  if (w.meal === 3)
+    log(
+      w,
+      "Nightfall · assign Sleep to each survivor or post the Scout on watch.",
+    );
   if (w.meal === 0 || w.meal === 3) {
     const x = 34 + Math.floor(rng(w) * 4);
     w.items.push({
@@ -47,7 +38,7 @@ export function supplies(w: World) {
       label: "Fallen apples",
       load: { kind: "food", qty: 6 },
     });
-    log(w, "Apples fell east of camp. Victor can collect them.");
+    log(w, "Apples fell east of camp. Any agent can pick them up.");
     if (rng(w) < 0.3) {
       w.items.push({
         x: 24,
@@ -61,6 +52,15 @@ export function supplies(w: World) {
     }
   }
   if (w.meal % 2 === 0) {
+    if (w.meal !== 0 || w.day > 1) {
+      const living = w.crew.filter((p) => p.health);
+      const short = w.stock.water < living.length;
+      w.stock.water = Math.max(0, w.stock.water - living.length);
+      if (short) {
+        log(w, "Water shortage · collect at the ice hole. Fatigue increased.");
+        for (const p of living) p.fatigue = clamp(p.fatigue + 5);
+      }
+    }
     for (const c of [...w.crew].sort((a, b) => b.hunger - a.hunger)) {
       if (c.health <= 0 || c.hunger < (w.rations === "Lean" ? 45 : 16))
         continue;
@@ -144,7 +144,7 @@ export function needs(w: World, p: Person, dt: number) {
             : asleep
               ? 1.5
               : 0.67 + (powered ? 0.4 : 0) - chilling * 0.4
-          : -chilling * 0.81),
+          : -chilling * (w.day === 1 ? 0.52 : 0.81)),
   );
   p.hunger = clamp(p.hunger + dt * mode.rate * (0.22 + exert * 0.12));
   p.fatigue = clamp(
@@ -175,7 +175,6 @@ export function needs(w: World, p: Person, dt: number) {
       dt * (harm ? -harm * mode.rate : asleep && p.warmth > 45 ? 0.24 : 0),
   );
   if (!p.health) {
-    drop(w, p);
     log(w, p.name + " has died.");
     p.path = [];
     p.action = "Lost";
