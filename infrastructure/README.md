@@ -19,7 +19,7 @@ All defaults work without environment files. To override them copy the root, bac
 
 ## Local Lambda path
 
-With Docker Engine on Linux, Compose and AWS SAM CLI installed, run `make lambda`. This explicitly mounts the host Docker socket for [Floci Lambda](https://floci.io/floci/services/lambda/). Socket access grants broad host control. Use a trusted local machine. The target builds a Python 3.13 bundle, creates a temporary Lambda and HTTP API, creates and reads a campaign through the gateway, then removes the temporary function and API. The test game stays in DynamoDB. Run `make stop` afterward to remove the socket-enabled container. The first run needs internet access to fetch runtime images and packages.
+With Docker Engine on Linux, Compose and AWS SAM CLI installed, run `make lambda` in stub mode. The Makefile also recognizes a project-local SAM CLI at `.aws-sam/cli/bin/sam`. Check that `docker ps` succeeds first. If the current shell predates your Docker group membership, open a new login session or run `newgrp docker` before starting. This explicitly mounts the host Docker socket for [Floci Lambda](https://floci.io/floci/services/lambda/). Socket access grants broad host control. Use a trusted local machine. The target builds a Python 3.13 bundle, creates a temporary Lambda and HTTP API, plays a seven-day campaign through the gateway, checks the simulated Bedrock response source and saved victory summary, then removes the temporary function and API. The test game stays in DynamoDB. Run `make stop` afterward to remove the socket-enabled container. The first run needs internet access to fetch runtime images and packages.
 
 ## AWS deployment
 

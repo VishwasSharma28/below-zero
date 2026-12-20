@@ -6,7 +6,8 @@ import sys
 import time
 import zipfile
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from uuid import uuid4
 
 root = Path(__file__).resolve().parents[1]
@@ -68,18 +69,47 @@ try:
         )
         gateway.create_stage(ApiId=api, StageName="$default", AutoDeploy=True)
         endpoint = f"{aws.endpoint}/_aws/execute-api/{api}/$default/api/game"
+
+        def request(path, body=None):
+            data = json.dumps(body).encode() if body is not None else None
+            req = Request(
+                endpoint + path, data=data, headers={"Content-Type": "application/json"}
+            )
+            try:
+                with urlopen(req, timeout=45) as res:
+                    return json.load(res)
+            except HTTPError as exc:
+                print(f"{path} returned {exc.code}: {exc.read(500)!r}", flush=True)
+                raise
+
         for attempt in range(5):
             try:
-                with urlopen(endpoint + "/create", data=b"{}", timeout=45) as res:
-                    game = json.load(res)
+                game = request("/create?seed=24", {})
                 break
             except OSError:
                 if attempt == 4:
                     raise
                 time.sleep(3)
-        with urlopen(endpoint + "/" + game["game_id"], timeout=30) as res:
-            assert json.load(res) == game
-        print("Gateway → Lambda → DynamoDB round trip passed")
+        path = "/" + game["game_id"]
+        assert request(path) == game
+        print("Gateway → Lambda → DynamoDB round trip passed", flush=True)
+        for day in range(1, 8):
+            plan = {
+                "day": day,
+                "version": game["version"],
+                "wood": 5,
+                "fuel": 4,
+                "rations": 2,
+                "jobs": {s["id"]: s["skill"] for s in game["survivors"] if s["alive"]},
+            }
+            submitted = request(path + "/action", plan)
+            game = request(
+                path + "/next-day", {"day": day, "version": submitted["version"]}
+            )
+            report = game["history"][-1]
+            assert report["day"] == day and report["source"] == "Simulated AI", report
+            print(f"Day {day}: {game['status']} ({report['source']})", flush=True)
+        assert game["status"] == "victory" and request(path + "/summary") == game
     finally:
         gateway.delete_api(ApiId=api)
 finally:

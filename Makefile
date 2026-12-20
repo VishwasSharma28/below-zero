@@ -1,4 +1,5 @@
 PY := .venv/bin/python
+SAM ?= $(if $(wildcard .aws-sam/cli/bin/sam),.aws-sam/cli/bin/sam,sam)
 COMPOSE := docker compose --project-directory . -f infrastructure/docker-compose.yml
 .PHONY: setup infra init backend frontend test smoke stop dev lambda
 FLOCI ?= $(if $(wildcard .floci/floci-aws),.floci/floci-aws,floci-aws)
@@ -40,4 +41,4 @@ package:
 	cp backend/app/*.py .aws-sam/source/app/
 	cp backend/requirements.txt .aws-sam/source/
 	sed 's|CodeUri: ../backend/|CodeUri: source/|' infrastructure/sam-template.yaml > .aws-sam/staged.yaml
-	sam build --use-container -t .aws-sam/staged.yaml
+	$(SAM) build --use-container -t .aws-sam/staged.yaml
