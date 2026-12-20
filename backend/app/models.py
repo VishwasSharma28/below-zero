@@ -76,7 +76,7 @@ class Game(Model):
     game_id: UUID = Field(default_factory=uuid4)
     seed: int = Field(ge=0, le=2147483647)
     day: Day = 1
-    version: int = Field(ge=0, le=14)
+    version: int = Field(default=0, ge=0, le=14)
     resources: Stock = Field(default_factory=Stock)
     survivors: list[Survivor]
     weather: str = ""
